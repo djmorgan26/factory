@@ -39,7 +39,7 @@ jobs:
         run: uv run factory doctor
 
       - name: Factory checks (lint, format, tests)
-        run: uv run factory check
+        run: uv run factory check --verbose
 
       - name: Contracts match the models
         run: uv run factory contracts export --check
