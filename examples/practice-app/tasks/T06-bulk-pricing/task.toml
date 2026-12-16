@@ -1,0 +1,37 @@
+id = "T06"
+title = "Bulk pricing tiers"
+kind = "feature"
+difficulty = "hard"
+description = """
+Some products get cheaper in bulk. A product record may carry `tiers`, a list of
+`{"min_qty": 10, "percent_off": "5"}` entries. `Cart.subtotal()` applies the best
+tier each line qualifies for. Each line is rounded half up to the cent before the
+lines are summed. Products without tiers are priced as before.
+
+In `data/products.json`, pens get 5% off from 10 units and 10% off from 50, and
+binder clips get 5% off from 10 units.
+"""
+
+[[criteria]]
+id = "T06-1"
+text = "a line below the lowest tier pays full price"
+
+[[criteria]]
+id = "T06-2"
+text = "a tier applies from its min_qty"
+
+[[criteria]]
+id = "T06-3"
+text = "when several tiers qualify, the best one applies"
+
+[[criteria]]
+id = "T06-4"
+text = "products without tiers are unaffected"
+
+[[criteria]]
+id = "T06-5"
+text = "each line is rounded half up to the cent before summing"
+
+[[criteria]]
+id = "T06-6"
+text = "data/products.json defines tiers for pens and binder clips"

@@ -1,0 +1,19 @@
+# Checks for the factory itself. `uv run factory check` runs them.
+
+[project]
+name = "factory"
+
+[[checks]]
+name = "lint"
+kind = "ruff"
+run = ["uv", "run", "--quiet", "ruff", "check", "--output-format", "concise", "."]
+
+[[checks]]
+name = "format"
+kind = "generic"
+run = ["uv", "run", "--quiet", "ruff", "format", "--check", "."]
+
+[[checks]]
+name = "test"
+kind = "pytest"
+run = ["uv", "run", "--quiet", "pytest", "-q"]

@@ -1,0 +1,86 @@
+{
+  "$defs": {
+    "Criterion": {
+      "additionalProperties": false,
+      "description": "One acceptance criterion. Tests reference it by ID, never by issue number.",
+      "properties": {
+        "id": {
+          "examples": [
+            "AUTH-3.2"
+          ],
+          "pattern": "^[A-Z][A-Z0-9]*-\\d+(\\.\\d+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Criterion",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A unit of work for a worker: what to change and how it is proven.",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "bug",
+        "feature",
+        "change"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "title": "Difficulty",
+      "type": "string"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "criteria": {
+      "items": {
+        "$ref": "#/$defs/Criterion"
+      },
+      "minItems": 1,
+      "title": "Criteria",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "kind",
+    "difficulty",
+    "description",
+    "criteria"
+  ],
+  "title": "Task",
+  "type": "object"
+}

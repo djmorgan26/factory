@@ -1,0 +1,165 @@
+"""The `factory` command line."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from factory import __version__, render
+from factory.checks import run_checks
+from factory.config import ConfigError, load_config
+from factory.contracts import CONTRACTS
+from factory.doctor import run_doctor
+from factory.tasks import expectation, find_task, load_tasks, verify
+
+EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
+CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "contracts"
+
+
+def _print_json(data: object) -> None:
+    print(json.dumps(data, indent=2, default=str))
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    root = Path(args.path).resolve()
+    report = run_checks(root, load_config(root), only=args.only)
+    if args.json:
+        print(report.model_dump_json(indent=2))
+    else:
+        print(render.check_report(report, verbose=args.verbose))
+    return EXIT_OK if report.status == "pass" else EXIT_FAIL
+
+
+def cmd_task_list(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    bundles = load_tasks(root, load_config(root))
+    if args.json:
+        _print_json([b.task.model_dump() for b in bundles])
+        return EXIT_OK
+    for b in bundles:
+        t = b.task
+        print(f"  {t.id}  {t.kind:8} {t.difficulty:7} {t.title}  ({len(t.criteria)} criteria)")
+    return EXIT_OK
+
+
+def cmd_task_verify(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    config = load_config(root)
+
+    if args.all:
+        # A well-formed task fails as shipped (only in its hidden tests) and passes with its fix.
+        problems = 0
+        for bundle in load_tasks(root, config):
+            for with_solution in (False, True):
+                report = verify(root, config, bundle, with_solution)
+                problem = expectation(config, report, with_solution)
+                label = "with fix" if with_solution else "as shipped"
+                failed = [r.name for r in report.results if r.status != "pass"]
+                got = f"fails in {', '.join(failed)}" if failed else "passes"
+                print(f"  {bundle.task.id}  {label:10}  {got:22} {problem or 'ok'}")
+                if problem:
+                    problems += 1
+                    print(render.check_report(report))
+        print("all tasks are well formed" if not problems else f"{problems} problem(s) found")
+        return EXIT_OK if not problems else EXIT_FAIL
+
+    if not args.ids:
+        print("give one or more task ids, or --all", file=sys.stderr)
+        return EXIT_USAGE
+    status = EXIT_OK
+    for task_id in args.ids:
+        report = verify(root, config, find_task(root, config, task_id), args.solution)
+        print(report.model_dump_json(indent=2) if args.json else render.check_report(report))
+        if report.status != "pass":
+            status = EXIT_FAIL
+    return status
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    findings = run_doctor()
+    if args.json:
+        _print_json([f.__dict__ for f in findings])
+    else:
+        print(render.doctor(findings))
+    return EXIT_FAIL if any(f.status == "fail" for f in findings) else EXIT_OK
+
+
+def cmd_contracts_export(args: argparse.Namespace) -> int:
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    stale = []
+    for name, model in CONTRACTS.items():
+        path = out / f"{name}.schema.json"
+        text = json.dumps(model.model_json_schema(), indent=2) + "\n"
+        if args.check:
+            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+                stale.append(path.name)
+        else:
+            path.write_text(text, encoding="utf-8")
+            print(f"wrote {path}")
+    if stale:
+        print(f"out of date: {', '.join(stale)}; run `factory contracts export`", file=sys.stderr)
+        return EXIT_FAIL
+    return EXIT_OK
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="factory", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"factory {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    check = sub.add_parser("check", help="run a project's checks from its factory.toml")
+    check.add_argument("path", nargs="?", default=".", help="project root (default: .)")
+    check.add_argument("--only", nargs="+", metavar="NAME", help="run only these checks")
+    check.add_argument("--json", action="store_true", help="print the check report as JSON")
+    check.add_argument("-v", "--verbose", action="store_true", help="include full output")
+    check.set_defaults(func=cmd_check)
+
+    task = sub.add_parser("task", help="list and verify practice tasks")
+    task_sub = task.add_subparsers(dest="task_command", required=True, metavar="ACTION")
+    listing = task_sub.add_parser("list", help="list a project's tasks")
+    listing.add_argument("--root", default=".", help="project root (default: .)")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(func=cmd_task_list)
+    ver = task_sub.add_parser("verify", help="run checks on a task with its hidden tests")
+    ver.add_argument("ids", nargs="*", metavar="ID", help="task ids, for example T01")
+    ver.add_argument("--root", default=".", help="project root (default: .)")
+    ver.add_argument("--solution", action="store_true", help="apply the known-good fix first")
+    ver.add_argument(
+        "--all",
+        action="store_true",
+        help="check every task fails as shipped and passes with its fix",
+    )
+    ver.add_argument("--json", action="store_true")
+    ver.set_defaults(func=cmd_task_verify)
+
+    doctor = sub.add_parser("doctor", help="check this machine has what the factory needs")
+    doctor.add_argument("--json", action="store_true")
+    doctor.set_defaults(func=cmd_doctor)
+
+    contracts = sub.add_parser("contracts", help="manage the JSON Schema contracts")
+    contracts_sub = contracts.add_subparsers(
+        dest="contracts_command", required=True, metavar="ACTION"
+    )
+    export = contracts_sub.add_parser("export", help="write the schemas to contracts/")
+    export.add_argument("--out", default=str(CONTRACTS_DIR), help="output folder")
+    export.add_argument(
+        "--check", action="store_true", help="fail if the files differ instead of writing them"
+    )
+    export.set_defaults(func=cmd_contracts_export)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

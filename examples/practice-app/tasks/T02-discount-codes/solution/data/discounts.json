@@ -1,0 +1,4 @@
+{
+  "SAVE10": {"kind": "percent", "value": "10"},
+  "FIVEOFF": {"kind": "fixed", "value": "5.00"}
+}

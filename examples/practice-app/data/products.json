@@ -1,0 +1,7 @@
+[
+  {"sku": "apple", "name": "Apple", "price": "0.50"},
+  {"sku": "pen", "name": "Pen", "price": "1.20"},
+  {"sku": "clip", "name": "Binder clip", "price": "0.35"},
+  {"sku": "notebook", "name": "Notebook", "price": "3.75"},
+  {"sku": "backpack", "name": "Backpack", "price": "39.99"}
+]
