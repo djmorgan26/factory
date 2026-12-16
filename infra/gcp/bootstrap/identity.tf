@@ -28,8 +28,10 @@ locals {
   pool = google_iam_workload_identity_pool.github.name
   # Any workflow in this repository (pull requests, pushes, schedules).
   any_job = "principalSet://iam.googleapis.com/${local.pool}/attribute.repository_id/${var.github_repository_id}"
-  # Only jobs running in the protected `production` environment.
-  production_job = "principal://iam.googleapis.com/${local.pool}/subject/repo:${var.github_owner}/${var.github_repository}:environment:production"
+  # Only jobs in the protected `production` environment. GitHub's immutable subject
+  # format carries numeric IDs, so a renamed or recreated repo cannot match it.
+  github_subject = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repository}@${var.github_repository_id}"
+  production_job = "principal://iam.googleapis.com/${local.pool}/subject/${local.github_subject}:environment:production"
 
   # tf-plan reads everything; tf-apply deploys workloads but cannot change project IAM.
   plan_roles = ["roles/viewer", "roles/iam.securityReviewer"]
