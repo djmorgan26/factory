@@ -78,11 +78,34 @@ class SandboxSpec(_Spec):
     )
 
 
+class SecretsSpec(_Spec):
+    """Where secrets live, and how long a value may stay valid."""
+
+    backend: Literal["env", "gcp"] = "env"
+    project: str | None = Field(default=None, description="Google Cloud project, for gcp")
+    default_days: int = Field(default=90, gt=0, description="Validity when none is given")
+    max_days: int = Field(default=365, gt=0, description="Longest validity after a value is set")
+    warn_days: int = Field(default=30, ge=0, description="Warn this many days before expiry")
+    env_file: str = Field(default=".env", description="Values for the env backend; never commit")
+    example_file: str = Field(
+        default=".env.example", description="Every secret name the project needs, no values"
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> SecretsSpec:
+        if self.default_days > self.max_days:
+            raise ValueError("default_days must not be more than max_days")
+        if self.backend == "gcp" and not self.project:
+            raise ValueError("the gcp backend needs a project")
+        return self
+
+
 class ProjectConfig(_Spec):
     project: ProjectSpec
     checks: list[CheckSpec] = Field(min_length=1)
     tasks: TasksSpec | None = None
     sandbox: SandboxSpec = Field(default_factory=SandboxSpec)
+    secrets: SecretsSpec = Field(default_factory=SecretsSpec)
 
     @model_validator(mode="after")
     def _unique_check_names(self) -> ProjectConfig:
