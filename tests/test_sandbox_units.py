@@ -131,3 +131,18 @@ def test_sandbox_spec_defaults_deny_all_egress():
 def test_sandbox_spec_rejects_bad_sizes():
     with pytest.raises(ValidationError):
         SandboxSpec(memory="lots")
+
+
+def test_proxy_falls_back_to_the_next_address():
+    # On some hosts localhost resolves to ::1 first while the server listens on IPv4.
+    async def main():
+        upstream = await _upstream([])
+        port = upstream.sockets[0].getsockname()[1]
+        try:
+            conn = await EgressProxy([])._connect(["::1", "127.0.0.1"], port)
+            assert conn is not None
+            conn[1].close()
+        finally:
+            upstream.close()
+
+    asyncio.run(main())

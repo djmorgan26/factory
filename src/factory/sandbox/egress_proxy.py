@@ -63,22 +63,37 @@ class EgressProxy:
         self.ports = set(ports)
         self.log = log or (lambda entry: print(json.dumps(entry), flush=True))
 
-    async def decide(self, host: str, port: int) -> tuple[bool, str, str | None]:
-        """Return (allowed, reason, address to connect to)."""
+    async def decide(self, host: str, port: int) -> tuple[bool, str, list[str]]:
+        """Return (allowed, reason, addresses to try in order).
+
+        Connections go to the checked addresses, never to a second lookup, so DNS
+        cannot change the answer between the check and the connection.
+        """
         if not is_allowed(host, self.allow):
-            return False, "host not in allowlist", None
+            return False, "host not in allowlist", []
         if port not in self.ports:
-            return False, f"port {port} not allowed", None
+            return False, f"port {port} not allowed", []
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(
                 host, port, type=socket.SOCK_STREAM
             )
         except OSError:
-            return False, "host did not resolve", None
-        address = infos[0][4][0]
-        if not self.allow_private and not ipaddress.ip_address(address).is_global:
-            return False, "host resolves to a private address", None
-        return True, "allowed", address
+            return False, "host did not resolve", []
+        addresses = list(dict.fromkeys(info[4][0] for info in infos))
+        private = [a for a in addresses if not ipaddress.ip_address(a).is_global]
+        if private and not self.allow_private:
+            return False, "host resolves to a private address", []
+        return True, "allowed", addresses
+
+    async def _connect(
+        self, addresses: list[str], port: int
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
+        for address in addresses:
+            try:
+                return await asyncio.open_connection(address, port)
+            except OSError:
+                continue
+        return None
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -107,7 +122,7 @@ class EgressProxy:
             path = (url.path or "/") + (f"?{url.query}" if url.query else "")
             upstream_head = f"{method} {path} {version}\r\n".encode() + rest
 
-        allowed, reason, address = await self.decide(host, port)
+        allowed, reason, addresses = await self.decide(host, port)
         self.log(
             {
                 "ts": round(time.time(), 3),
@@ -123,12 +138,12 @@ class EgressProxy:
             await _close(writer)
             return
 
-        try:
-            up_reader, up_writer = await asyncio.open_connection(address, port)
-        except OSError:
+        upstream = await self._connect(addresses, port)
+        if upstream is None:
             writer.write(_response("502 Bad Gateway", f"{host}: connection failed"))
             await _close(writer)
             return
+        up_reader, up_writer = upstream
         if method == "CONNECT":
             writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             await writer.drain()
