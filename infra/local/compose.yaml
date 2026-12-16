@@ -1,0 +1,84 @@
+# The local core stack (decision 0007). Start it with `factory stack up`, which renders
+# generated/litellm.json from stack.toml first. Every port binds to 127.0.0.1 and can be
+# moved with the variable named in it. Defaults are for local use only; none is a secret.
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17-trixie
+    environment:
+      POSTGRES_USER: factory
+      POSTGRES_PASSWORD: ${FACTORY_POSTGRES_PASSWORD:-factory-local-only}
+      POSTGRES_DB: factory
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:${FACTORY_POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U factory -d factory"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 384m
+    restart: unless-stopped
+
+  litellm:
+    image: ghcr.io/berriai/litellm-database:v1.108.20
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      DATABASE_URL: postgresql://factory:${FACTORY_POSTGRES_PASSWORD:-factory-local-only}@postgres:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-factory-local-only}
+      # Provider keys are optional; a tier whose keys are all unset is left out.
+      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OTEL_EXPORTER: otlp_http
+      OTEL_ENDPOINT: http://lgtm:4318/v1/traces
+      OTEL_SERVICE_NAME: litellm
+      LITELLM_TELEMETRY: "False"
+      # Set by `factory stack up` so a changed config recreates the container.
+      FACTORY_LITELLM_CONFIG_HASH: ${FACTORY_LITELLM_CONFIG_HASH:-}
+    volumes:
+      - ./generated/litellm.json:/app/config.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${FACTORY_LITELLM_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      lgtm:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness')
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    mem_limit: 1280m
+    restart: unless-stopped
+
+  lgtm:
+    image: grafana/otel-lgtm:0.41.2
+    volumes:
+      - lgtm-data:/data
+    ports:
+      - "127.0.0.1:${FACTORY_GRAFANA_PORT:-3000}:3000"
+      - "127.0.0.1:${FACTORY_OTLP_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${FACTORY_OTLP_HTTP_PORT:-4318}:4318"
+      - "127.0.0.1:${FACTORY_TEMPO_PORT:-3200}:3200"
+    healthcheck:
+      test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]   # the image's own check, run more often
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    mem_limit: 1536m
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  lgtm-data:

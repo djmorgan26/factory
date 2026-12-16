@@ -12,11 +12,12 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
-from factory import __version__, render
+from factory import __version__, render, stack
 from factory.checks import run_checks
 from factory.config import ConfigError, load_config
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
+from factory.evidence.commands import add_runs_parser
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
 from factory.secrets.base import check_name
@@ -250,6 +251,8 @@ def build_parser() -> argparse.ArgumentParser:
     prune_cmd = sandbox_sub.add_parser("prune", help="remove sandboxes left behind by a crash")
     prune_cmd.set_defaults(func=cmd_sandbox_prune)
 
+    add_runs_parser(sub)
+
     secrets = sub.add_parser("secrets", help="set, list and check secrets by name")
     secrets_sub = secrets.add_subparsers(dest="secrets_command", required=True, metavar="ACTION")
     set_cmd = secrets_sub.add_parser(
@@ -268,6 +271,8 @@ def build_parser() -> argparse.ArgumentParser:
     check_cmd.set_defaults(func=cmd_secrets_check)
     for cmd in (set_cmd, list_cmd, check_cmd):
         cmd.add_argument("--root", default=".", help="project root (default: .)")
+
+    stack.add_parser(sub)
 
     doctor = sub.add_parser("doctor", help="check this machine has what the factory needs")
     doctor.add_argument("--json", action="store_true")

@@ -8,7 +8,7 @@ description: Safe Terraform and OpenTofu practice for state, bootstrapping, impo
 ## State
 
 - Every stack uses a remote backend with locking, one state per stack. Pass backend settings with `-backend-config` so the backend can change without editing code.
-- **Never delete local state until a migration is verified:** the new backend lists the same resources (`terraform state list | wc -l`) and `terraform plan -detailed-exitcode` exits 0. Chain steps with `&&`, never `;`, so a failure stops the cleanup.
+- **Never delete local state until a migration is verified:** the new backend lists the same resources (`terraform state list`) and `terraform plan -detailed-exitcode` exits 0. Chain steps with `&&`, never `;`, so a failure stops the cleanup.
 - Secret values never go in Terraform. State stores them in plain text.
 
 ## Bootstrapping
@@ -27,9 +27,9 @@ API calls with user credentials bill a quota project. Set it to a project with b
 
 ## Applying
 
-- Plans run on pull requests with a read-only identity. Applies run in CI on the main branch with a separate identity, after a person approves, using the exact saved plan.
+- Plans run on pull requests with a read-only identity. Applies run in CI on the main branch with a separate identity, after approval, using the exact saved plan.
 - CI signs in with federated credentials (OIDC), never stored keys.
-- Read the whole plan before approving. Any destroy or replace needs a stated reason.
+- Read the whole plan before approving: any destroy or replace needs a stated reason, and anything that adds cost needs the owner.
 
 ## Escalate when
 

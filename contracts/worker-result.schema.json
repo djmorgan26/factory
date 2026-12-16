@@ -1,0 +1,163 @@
+{
+  "$defs": {
+    "HandoffNote": {
+      "additionalProperties": false,
+      "description": "What the next person or agent needs to pick the work up.",
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "what_changed": {
+          "items": {
+            "type": "string"
+          },
+          "title": "What Changed",
+          "type": "array"
+        },
+        "what_is_left": {
+          "items": {
+            "type": "string"
+          },
+          "title": "What Is Left",
+          "type": "array"
+        },
+        "risks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Risks",
+          "type": "array"
+        },
+        "next_step": {
+          "title": "Next Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what_changed",
+        "what_is_left",
+        "risks",
+        "next_step"
+      ],
+      "title": "HandoffNote",
+      "type": "object"
+    },
+    "Usage": {
+      "additionalProperties": false,
+      "description": "Tokens and cost, when known. None means the adapter could not tell, not zero.",
+      "properties": {
+        "input_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Tokens"
+        },
+        "output_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Tokens"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd"
+        }
+      },
+      "title": "Usage",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One worker's attempt at a task. The diff and duration are measured by the harness.",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "task_id": {
+      "title": "Task Id",
+      "type": "string"
+    },
+    "worker": {
+      "title": "Worker",
+      "type": "string"
+    },
+    "status": {
+      "description": "done: finished; failed: gave up or a step failed; timeout: hit its limit; error: the worker or its sandbox broke",
+      "enum": [
+        "done",
+        "failed",
+        "timeout",
+        "error"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "diff": {
+      "description": "Changes made in the sandbox, as a git diff",
+      "title": "Diff",
+      "type": "string"
+    },
+    "duration_s": {
+      "title": "Duration S",
+      "type": "number"
+    },
+    "usage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Usage"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "handoff": {
+      "$ref": "#/$defs/HandoffNote"
+    }
+  },
+  "required": [
+    "task_id",
+    "worker",
+    "status",
+    "summary",
+    "diff",
+    "duration_s",
+    "handoff"
+  ],
+  "title": "WorkerResult",
+  "type": "object"
+}

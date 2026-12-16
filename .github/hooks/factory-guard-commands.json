@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": "uv run --no-project --quiet python .github/hooks/scripts/factory/scripts/guard_commands.py --protect main --break-glass infra/gcp/bootstrap",
+        "timeoutSec": 15,
+        "matcher": "bash|powershell"
+      }
+    ]
+  },
+  "version": 1
+}

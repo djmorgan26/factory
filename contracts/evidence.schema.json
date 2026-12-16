@@ -1,0 +1,450 @@
+{
+  "$defs": {
+    "Approval": {
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "title": "By",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        }
+      },
+      "required": [
+        "by",
+        "at"
+      ],
+      "title": "Approval",
+      "type": "object"
+    },
+    "CheckRan": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "error",
+            "timeout"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why this check ran",
+          "title": "Reason",
+          "type": "string"
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Command",
+          "type": "array"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "status",
+        "reason",
+        "command",
+        "duration_s"
+      ],
+      "title": "CheckRan",
+      "type": "object"
+    },
+    "CriterionResult": {
+      "additionalProperties": false,
+      "description": "Whether a criterion is proven, from the tests tagged with its ID.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "status": {
+          "description": "untested: no test tagged with it passed or failed",
+          "enum": [
+            "pass",
+            "fail",
+            "untested"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tests": {
+          "description": "Test IDs tagged with this criterion",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tests",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "status",
+        "tests"
+      ],
+      "title": "CriterionResult",
+      "type": "object"
+    },
+    "EvidencePredicate": {
+      "additionalProperties": false,
+      "description": "The factory's evidence for one run: what was proven, by which checks, with what.",
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "project": {
+          "title": "Project",
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Id"
+        },
+        "task_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Title"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "pass",
+            "fail",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "rounds": {
+          "title": "Rounds",
+          "type": "integer"
+        },
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/CriterionResult"
+          },
+          "title": "Criteria",
+          "type": "array"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckRan"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "versions": {
+          "$ref": "#/$defs/ToolVersions"
+        },
+        "worker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Worker"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "trace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trace Id"
+        },
+        "approvals": {
+          "items": {
+            "$ref": "#/$defs/Approval"
+          },
+          "title": "Approvals",
+          "type": "array"
+        },
+        "run_record": {
+          "$ref": "#/$defs/ResourceDescriptor",
+          "description": "run.json, by path and sha256"
+        },
+        "signature": {
+          "const": "unsigned",
+          "default": "unsigned",
+          "description": "Signing (Sigstore) comes later; until then only digests are checked",
+          "title": "Signature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "project",
+        "task_id",
+        "status",
+        "rounds",
+        "criteria",
+        "checks",
+        "versions",
+        "run_record"
+      ],
+      "title": "EvidencePredicate",
+      "type": "object"
+    },
+    "ResourceDescriptor": {
+      "additionalProperties": false,
+      "description": "An in-toto ResourceDescriptor; field names follow the spec exactly.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uri"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Digest"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content"
+        },
+        "downloadLocation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Downloadlocation"
+        },
+        "mediaType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mediatype"
+        },
+        "annotations": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Annotations"
+        }
+      },
+      "title": "ResourceDescriptor",
+      "type": "object"
+    },
+    "ToolVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "factory": {
+          "title": "Factory",
+          "type": "string"
+        },
+        "python": {
+          "title": "Python",
+          "type": "string"
+        },
+        "git": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Git"
+        },
+        "docker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Docker"
+        },
+        "model_gateway": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Gateway"
+        }
+      },
+      "required": [
+        "factory",
+        "python",
+        "git",
+        "docker"
+      ],
+      "title": "ToolVersions",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "An in-toto Statement v1 whose subjects are the diff and the changed files.",
+  "properties": {
+    "_type": {
+      "const": "https://in-toto.io/Statement/v1",
+      "default": "https://in-toto.io/Statement/v1",
+      "title": "Type",
+      "type": "string"
+    },
+    "subject": {
+      "items": {
+        "$ref": "#/$defs/ResourceDescriptor"
+      },
+      "minItems": 1,
+      "title": "Subject",
+      "type": "array"
+    },
+    "predicateType": {
+      "const": "https://github.com/djmorgan26/factory/contracts/evidence/v1",
+      "default": "https://github.com/djmorgan26/factory/contracts/evidence/v1",
+      "title": "Predicatetype",
+      "type": "string"
+    },
+    "predicate": {
+      "$ref": "#/$defs/EvidencePredicate"
+    }
+  },
+  "required": [
+    "subject",
+    "predicate"
+  ],
+  "title": "EvidenceStatement",
+  "type": "object"
+}

@@ -102,6 +102,8 @@ def test_relative_markdown_links_resolve():
         "certs/server.pem",
         "apm_modules/pkg/SKILL.md",
         ".claude/worktrees/agent-x/README.md",
+        ".factory/runs/20261216T000000000000Z-abc123/run.json",
+        "examples/practice-app/.factory/runs/20261216T000000000000Z-abc123/diff.patch",
     ],
 )
 def test_sensitive_and_generated_files_are_ignored(path):
@@ -115,3 +117,34 @@ def test_sensitive_and_generated_files_are_ignored(path):
 def test_shared_config_is_not_ignored(path):
     ignored = subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO).returncode == 0
     assert not ignored, f"{path} must be committable"
+
+
+def test_scripts_are_python():
+    # Scripts must run on macOS, Linux and Windows, so none are shell-only.
+    shell = (".sh", ".bash", ".ps1", ".bat", ".cmd")
+    offenders = [rel for rel in repo_files() if rel.endswith(shell)]
+    assert not offenders, "write these in Python: " + ", ".join(offenders)
+
+
+GENERATED_DIRS = (
+    ".agents/skills/",
+    ".claude/skills/",
+    ".claude/rules/",
+    ".claude/hooks/",
+    ".codex/hooks/",
+    ".github/hooks/",
+    ".github/instructions/",
+)
+
+
+def test_agent_setup_comes_from_apm():
+    # A file here that APM did not deploy was written by hand and has no source in .apm/.
+    lock = (REPO / "apm.lock.yaml").read_text(encoding="utf-8").splitlines()
+    start = lock.index("local_deployed_files:") + 1
+    deployed = set()
+    for line in lock[start:]:
+        if not line.startswith("- "):
+            break
+        deployed.add(line[2:].strip())
+    stray = [r for r in repo_files() if r.startswith(GENERATED_DIRS) and r not in deployed]
+    assert not stray, "not deployed by APM (author it in .apm/): " + ", ".join(stray)

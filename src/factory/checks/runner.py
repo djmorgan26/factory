@@ -12,9 +12,12 @@ from pathlib import Path
 from factory.checks.summarize import summarize
 from factory.config import CheckSpec, ConfigError, ProjectConfig
 from factory.contracts import CheckReport, CheckResult
+from factory.sandbox.base import Sandbox
 
 OUTPUT_LIMIT = 20_000
 _DROPPED_ENV = ("VIRTUAL_ENV", "FORCE_COLOR", "CLICOLOR_FORCE")
+# Tools that wrap to terminal width keep whole lines, and nothing prints colour codes.
+_OUTPUT_ENV = {"NO_COLOR": "1", "COLUMNS": "200"}
 
 
 def run_check(spec: CheckSpec, cwd: Path) -> CheckResult:
@@ -87,11 +90,44 @@ def run_checks(
     )
 
 
+def run_checks_in(sandbox: Sandbox, config: ProjectConfig, subject: str) -> CheckReport:
+    """Run every check inside a sandbox, for code that must not run on the host."""
+    started = datetime.now(UTC)
+    start = time.perf_counter()
+    results = []
+    for spec in config.checks:
+        env = [f"{k}={v}" for k, v in _OUTPUT_ENV.items()]
+        done = sandbox.exec(["env", *env, *spec.run], timeout_s=spec.timeout_s)
+        if done.timed_out:
+            status, summary = "timeout", [f"timed out after {spec.timeout_s}s"]
+        elif done.exit_code == 0:
+            status, summary = "pass", []
+        else:
+            status, summary = "fail", summarize(spec.kind, done.output)
+        results.append(
+            CheckResult(
+                name=spec.name,
+                kind=spec.kind,
+                command=spec.run,
+                status=status,
+                exit_code=None if done.timed_out else done.exit_code,
+                duration_s=done.duration_s,
+                summary=summary,
+                output=done.output[-OUTPUT_LIMIT:],
+            )
+        )
+    return CheckReport(
+        subject=subject,
+        status="pass" if all(r.status == "pass" for r in results) else "fail",
+        started_at=started,
+        duration_s=round(time.perf_counter() - start, 3),
+        results=results,
+    )
+
+
 def _check_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in _DROPPED_ENV}
-    env["NO_COLOR"] = "1"
-    env["COLUMNS"] = "200"  # tools that wrap to terminal width keep whole lines
-    return env
+    return {**env, **_OUTPUT_ENV}
 
 
 def _text(value: str | bytes | None) -> str:
