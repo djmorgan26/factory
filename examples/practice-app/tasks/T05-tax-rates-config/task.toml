@@ -1,0 +1,28 @@
+id = "T05"
+title = "Move tax rates out of code"
+kind = "change"
+difficulty = "medium"
+description = """
+Tax rates are hardcoded in `shop/tax.py`, so adding a region means a code change,
+and an unknown region is silently taxed at zero. Move the rates to
+`data/tax_rates.json` (CA 0.0725, NY 0.04, TX 0.0625), read them with
+`load_tax_rates(path=None)`, and let `tax_for(subtotal, region, rates=None)`
+accept rates loaded from any file. An unknown region raises
+`shop.tax.UnknownRegion`. No rate values remain in the Python code.
+"""
+
+[[criteria]]
+id = "T05-1"
+text = "load_tax_rates() reads CA, NY and TX from data/tax_rates.json as Decimals"
+
+[[criteria]]
+id = "T05-2"
+text = "a region added to a rates file is used without any code change"
+
+[[criteria]]
+id = "T05-3"
+text = "an unknown region raises UnknownRegion"
+
+[[criteria]]
+id = "T05-4"
+text = "no tax rates are hardcoded in shop/tax.py"

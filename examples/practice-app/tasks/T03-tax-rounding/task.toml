@@ -1,0 +1,17 @@
+id = "T03"
+title = "Tax amounts are off by a cent"
+kind = "bug"
+difficulty = "easy"
+description = """
+Tax on $10.00 in California comes out as $0.72 instead of $0.73, and some amounts
+print with long tails of digits. `tax_for()` must return an exact amount in cents,
+rounded half up, as a `Decimal` with two decimal places.
+"""
+
+[[criteria]]
+id = "T03-1"
+text = "tax on $10.00 in CA is exactly $0.73 (half up, not binary float rounding)"
+
+[[criteria]]
+id = "T03-2"
+text = "every tax amount is a Decimal with exactly two decimal places"

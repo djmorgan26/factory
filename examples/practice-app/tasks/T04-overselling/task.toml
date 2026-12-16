@@ -1,0 +1,26 @@
+id = "T04"
+title = "Inventory lets us sell stock we do not have"
+kind = "bug"
+difficulty = "medium"
+description = """
+Reserving 10 pens when 5 are in stock leaves stock at -5. Reserving more than is
+available must raise `shop.inventory.OutOfStock` and leave stock unchanged. Add
+`Inventory.release(sku, quantity)` to return reserved stock. Both reserve and
+release require a positive quantity and raise `ValueError` otherwise.
+"""
+
+[[criteria]]
+id = "T04-1"
+text = "reserving more than is available raises OutOfStock and leaves stock unchanged"
+
+[[criteria]]
+id = "T04-2"
+text = "reserving within stock reduces what is available"
+
+[[criteria]]
+id = "T04-3"
+text = "release() returns stock"
+
+[[criteria]]
+id = "T04-4"
+text = "reserve() and release() reject quantities below 1 with ValueError"

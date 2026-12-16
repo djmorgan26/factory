@@ -1,0 +1,59 @@
+"""Check that this machine has what the factory needs."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from typing import Literal
+
+MIN_PYTHON = (3, 12)
+
+
+@dataclass(frozen=True)
+class Finding:
+    name: str
+    status: Literal["pass", "warn", "fail"]
+    detail: str
+
+
+def _version(cmd: list[str]) -> str | None:
+    if shutil.which(cmd[0]) is None:
+        return None
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = (proc.stdout or proc.stderr).strip().splitlines()
+    return out[0] if proc.returncode == 0 and out else None
+
+
+def run_doctor() -> list[Finding]:
+    findings = []
+
+    py = sys.version_info
+    findings.append(
+        Finding(
+            "python",
+            "pass" if py[:2] >= MIN_PYTHON else "fail",
+            f"{py.major}.{py.minor}.{py.micro} (needs {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+)",
+        )
+    )
+
+    for name, cmd, hint in [
+        ("uv", ["uv", "--version"], "install from https://docs.astral.sh/uv/"),
+        ("git", ["git", "--version"], "install git"),
+    ]:
+        found = _version(cmd)
+        findings.append(Finding(name, "pass" if found else "fail", found or f"missing: {hint}"))
+
+    docker = _version(["docker", "info", "--format", "Docker {{.ServerVersion}}"])
+    findings.append(
+        Finding(
+            "docker",
+            "pass" if docker else "warn",
+            docker or "not running or not installed; needed for sandboxes (inner loop step 3)",
+        )
+    )
+    return findings

@@ -1,0 +1,9 @@
+[
+  {"sku": "apple", "name": "Apple", "price": "0.50"},
+  {"sku": "pen", "name": "Pen", "price": "1.20",
+   "tiers": [{"min_qty": 10, "percent_off": "5"}, {"min_qty": 50, "percent_off": "10"}]},
+  {"sku": "clip", "name": "Binder clip", "price": "0.35",
+   "tiers": [{"min_qty": 10, "percent_off": "5"}]},
+  {"sku": "notebook", "name": "Notebook", "price": "3.75"},
+  {"sku": "backpack", "name": "Backpack", "price": "39.99"}
+]

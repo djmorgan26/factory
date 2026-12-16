@@ -4,7 +4,25 @@ A software factory: agents turn clear intent into verified, running software, an
 
 It is built to run on a laptop first, swap any part (model, agent SDK, workflow engine, cloud) when something better comes along, and work inside locked-down enterprise networks.
 
-**Status:** Phase 0, foundations. Nothing runs yet; the plan is below.
+**Status:** Phase 0 and the first steps of the inner loop: the practice project and the check runner work. Next: the sandbox and the first worker. Progress is tracked in [issue #2](https://github.com/djmorgan26/factory/issues/2).
+
+## Try it
+
+Needs [uv](https://docs.astral.sh/uv/) and git. Works on macOS, Linux and Windows.
+
+```bash
+uv run factory doctor
+```
+
+```bash
+uv run factory check
+```
+
+```bash
+uv run factory task verify --all --root examples/practice-app
+```
+
+`doctor` checks your machine, `check` runs the factory's own lint, format and tests, and `task verify --all` proves every practice task fails as shipped and passes with its known-good fix. See [examples/practice-app](examples/practice-app/) for the tasks.
 
 ## Start here
 

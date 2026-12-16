@@ -1,0 +1,17 @@
+id = "T01"
+title = "Cart subtotal ignores quantity"
+kind = "bug"
+difficulty = "easy"
+description = """
+Adding three apples to the cart charges for one. `Cart.subtotal()` should charge
+each line's price times its quantity, including when the same product is added
+more than once.
+"""
+
+[[criteria]]
+id = "T01-1"
+text = "subtotal() multiplies each product's price by its quantity"
+
+[[criteria]]
+id = "T01-2"
+text = "adding the same SKU twice accumulates its quantity and the subtotal reflects it"

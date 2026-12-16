@@ -1,0 +1,38 @@
+id = "T02"
+title = "Discount codes"
+kind = "feature"
+difficulty = "medium"
+description = """
+Customers want to enter a discount code at checkout. Add `Cart.apply_code(code)`
+and make `Cart.total()` return the subtotal after the discount.
+
+Codes live in `data/discounts.json`, not in code, and `shop.pricing.load_discounts()`
+reads them. Two kinds: a percentage off (SAVE10 is 10% off) and a fixed amount off
+(FIVEOFF is $5.00 off). An unknown code raises `shop.pricing.InvalidDiscountCode`
+and leaves the total unchanged. The total never goes below zero and is rounded
+half up to the cent.
+"""
+
+[[criteria]]
+id = "T02-1"
+text = "SAVE10 takes 10% off the subtotal"
+
+[[criteria]]
+id = "T02-2"
+text = "FIVEOFF takes $5.00 off the subtotal"
+
+[[criteria]]
+id = "T02-3"
+text = "the total never goes below zero"
+
+[[criteria]]
+id = "T02-4"
+text = "an unknown code raises InvalidDiscountCode and leaves the total unchanged"
+
+[[criteria]]
+id = "T02-5"
+text = "codes are read from data/discounts.json by load_discounts()"
+
+[[criteria]]
+id = "T02-6"
+text = "the discounted total is rounded half up to the cent"

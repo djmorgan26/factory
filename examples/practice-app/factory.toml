@@ -1,0 +1,20 @@
+# Checks and tasks for the practice app. From the repo root:
+#   uv run factory check examples/practice-app
+#   uv run factory task verify --all --root examples/practice-app
+
+[project]
+name = "practice-app"
+
+[[checks]]
+name = "lint"
+kind = "ruff"
+run = ["uv", "run", "--quiet", "--frozen", "ruff", "check", "--output-format", "concise", "."]
+
+[[checks]]
+name = "test"
+kind = "pytest"
+run = ["uv", "run", "--quiet", "--frozen", "pytest", "-q", "-p", "no:cacheprovider"]
+
+[tasks]
+dir = "tasks"
+hidden_tests_into = "tests/hidden"
