@@ -10,6 +10,18 @@ from typing import Literal
 
 MIN_PYTHON = (3, 12)
 
+# The CLIs agents and people use. Add a tool here and agents learn about it from `doctor`.
+REQUIRED = [
+    ("uv", ["uv", "--version"], "install from https://docs.astral.sh/uv/"),
+    ("git", ["git", "--version"], "install git"),
+]
+OPTIONAL = [
+    ("docker", ["docker", "info", "--format", "Docker {{.ServerVersion}}"], "needed for sandboxes"),
+    ("gh", ["gh", "--version"], "GitHub: issues, pull requests, CI runs"),
+    ("gcloud", ["gcloud", "--version"], "Google Cloud: secrets, state, infra"),
+    ("terraform", ["terraform", "version"], "infrastructure as code in infra/"),
+]
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -41,19 +53,12 @@ def run_doctor() -> list[Finding]:
         )
     )
 
-    for name, cmd, hint in [
-        ("uv", ["uv", "--version"], "install from https://docs.astral.sh/uv/"),
-        ("git", ["git", "--version"], "install git"),
-    ]:
+    for name, cmd, hint in REQUIRED:
         found = _version(cmd)
         findings.append(Finding(name, "pass" if found else "fail", found or f"missing: {hint}"))
 
-    docker = _version(["docker", "info", "--format", "Docker {{.ServerVersion}}"])
-    findings.append(
-        Finding(
-            "docker",
-            "pass" if docker else "warn",
-            docker or "not running or not installed; needed for sandboxes",
-        )
-    )
+    for name, cmd, purpose in OPTIONAL:
+        found = _version(cmd)
+        detail = f"{found} ({purpose})" if found else f"missing; {purpose}"
+        findings.append(Finding(name, "pass" if found else "warn", detail))
     return findings

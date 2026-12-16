@@ -86,3 +86,31 @@ def test_relative_markdown_links_resolve():
             if not (path.parent / target.split("#", 1)[0]).exists():
                 broken.append(f"{rel} -> {target}")
     assert not broken, "broken links: " + ", ".join(broken)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env",
+        ".env.local",
+        "infra/gcp/bootstrap/terraform.tfvars",
+        "infra/gcp/bootstrap/terraform.tfstate",
+        "infra/gcp/bootstrap/.terraform/providers.json",
+        "infra/gcp/bootstrap/tfplan",
+        "infra/gcp/bootstrap/backend_override.tf",
+        "keys/service-account.json",
+        "certs/server.pem",
+        "apm_modules/pkg/SKILL.md",
+    ],
+)
+def test_sensitive_and_generated_files_are_ignored(path):
+    ignored = subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO).returncode == 0
+    assert ignored, f"{path} must be gitignored"
+
+
+@pytest.mark.parametrize(
+    "path", [".env.example", "infra/gcp/bootstrap/github.auto.tfvars", ".terraform.lock.hcl"]
+)
+def test_shared_config_is_not_ignored(path):
+    ignored = subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO).returncode == 0
+    assert not ignored, f"{path} must be committable"

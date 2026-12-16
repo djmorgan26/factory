@@ -18,6 +18,7 @@ One file per decision that is hard to reverse. Each record says what would make 
 | [0012](0012-observability.md) | OpenTelemetry everywhere; Grafana first, Langfuse later | Accepted |
 | [0013](0013-agent-context.md) | AGENTS.md for always-on rules, APM for everything else | Accepted |
 | [0014](0014-sandbox.md) | Sandboxes: a copied workspace behind an allowlist proxy | Accepted |
+| [0015](0015-infrastructure-and-secrets.md) | Infrastructure as code, applied by CI, on Google Cloud free tiers | Accepted |
 
 ## Template
 

@@ -39,6 +39,10 @@ The quick test, in order. Stop at the first yes.
 
 Prompt files (`.prompt.md`) are left out on purpose: some targets do not load them. A task the user starts by name is a skill.
 
+### Skills are harvested, not guessed
+
+A skill holds practice that outlives this repo and that agents may not know from training: Terraform state handling, networking, cloud identity, release hygiene. Write one only after the work it describes has settled; until then, let the agent work it out and keep the code as the record. Keep project-specific names out of skills so they serve any project, and turn stable patterns into templates.
+
 ## Budgets
 
 | Item | Budget | Why |
