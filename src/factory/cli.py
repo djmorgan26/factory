@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
-from factory import __version__, render
+from factory import __version__, render, stack
 from factory.checks import run_checks
 from factory.config import ConfigError, load_config
 from factory.contracts import CONTRACTS
@@ -271,6 +271,8 @@ def build_parser() -> argparse.ArgumentParser:
     check_cmd.set_defaults(func=cmd_secrets_check)
     for cmd in (set_cmd, list_cmd, check_cmd):
         cmd.add_argument("--root", default=".", help="project root (default: .)")
+
+    stack.add_parser(sub)
 
     doctor = sub.add_parser("doctor", help="check this machine has what the factory needs")
     doctor.add_argument("--json", action="store_true")
