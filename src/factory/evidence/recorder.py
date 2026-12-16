@@ -182,9 +182,9 @@ class RunRecorder:
     ) -> None:
         usage = self.record.usage or Usage()
         self.record.usage = Usage(
-            input_tokens=usage.input_tokens + input_tokens,
-            output_tokens=usage.output_tokens + output_tokens,
-            cost_usd=round(usage.cost_usd + cost_usd, 6),
+            input_tokens=(usage.input_tokens or 0) + input_tokens,
+            output_tokens=(usage.output_tokens or 0) + output_tokens,
+            cost_usd=round((usage.cost_usd or 0.0) + cost_usd, 6),
         )
         self._save()
 

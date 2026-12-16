@@ -22,3 +22,7 @@ allow_hosts = ["pypi.org", "files.pythonhosted.org"]
 [tasks]
 dir = "tasks"
 hidden_tests_into = "tests/hidden"
+
+[workers]
+# Tasks that run at once, each in its own sandbox.
+max_parallel = 3

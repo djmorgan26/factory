@@ -87,6 +87,14 @@ class SandboxSpec(_Spec):
     )
 
 
+class WorkersSpec(_Spec):
+    """Who does the work on a task, and how many tasks run at once."""
+
+    adapter: str | None = Field(default=None, description="A registered worker adapter name")
+    max_parallel: int = Field(default=3, gt=0, description="Tasks that run at the same time")
+    timeout_s: int = Field(default=1800, gt=0, description="Default limit for one task")
+
+
 class SecretsSpec(_Spec):
     """Where secrets live, and how long a value may stay valid."""
 
@@ -119,6 +127,7 @@ class ProjectConfig(_Spec):
     checks: list[CheckSpec] = Field(min_length=1)
     tasks: TasksSpec | None = None
     sandbox: SandboxSpec = Field(default_factory=SandboxSpec)
+    workers: WorkersSpec = Field(default_factory=WorkersSpec)
     secrets: SecretsSpec = Field(default_factory=SecretsSpec)
 
     @model_validator(mode="after")
