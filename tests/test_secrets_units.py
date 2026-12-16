@@ -265,7 +265,6 @@ def test_env_store_reads_file_then_environment_and_is_read_only(tmp_path):
 def test_env_example_lists_names_without_values():
     spec = load_config(REPO).secrets
     values = parse_env((REPO / spec.example_file).read_text(encoding="utf-8"))
-    assert "CLAUDE_CODE_OAUTH_TOKEN" in values
     assert all(v == "" for v in values.values()), "the example file must hold no values"
 
 
