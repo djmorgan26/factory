@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import logging
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+
+from pydantic import SecretStr
 
 from factory import __version__, render
 from factory.checks import run_checks
@@ -15,6 +19,9 @@ from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
 from factory.sandbox import SandboxError, open_sandbox, prune
+from factory.secrets import SecretError, open_store, policy, redact, required_names
+from factory.secrets.base import check_name
+from factory.secrets.redaction import RedactFilter
 from factory.tasks import expectation, find_task, load_tasks, verify
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
@@ -107,6 +114,67 @@ def cmd_sandbox_prune(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _read_value(name: str) -> SecretStr:
+    """A value from a hidden prompt, or from stdin when it is piped. Never an argument."""
+    if sys.stdin.isatty():
+        value = getpass.getpass(f"value for {name} (hidden): ")
+    else:
+        value = sys.stdin.read().rstrip("\r\n")
+    if not value:
+        raise SecretError("no value given")
+    return SecretStr(value)
+
+
+def _when(moment: datetime | None) -> str:
+    return moment.strftime("%Y-%m-%d") if moment else "never"
+
+
+def cmd_secrets_set(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    spec = load_config(root).secrets
+    store = open_store(root, spec)
+    # Fail on a bad name or days before anyone types a value.
+    days = policy.validate_days(args.days or spec.default_days, spec)
+    info = store.set(check_name(args.name), _read_value(args.name), days)
+    print(f"set {info.name} version {info.version}, expires {_when(info.expires)}")
+    return EXIT_OK
+
+
+def cmd_secrets_list(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    infos = open_store(root, load_config(root).secrets).list()
+    now = datetime.now(UTC)
+    if args.json:
+        _print_json([{**i.__dict__, "days_left": policy.days_left(i, now)} for i in infos])
+        return EXIT_OK
+    if not infos:
+        print("no secrets")
+    width = max((len(i.name) for i in infos), default=0)
+    for i in infos:
+        left = policy.days_left(i, now)
+        left_text = "" if left is None else f"{left} days left"
+        print(f"  {i.name:<{width}}  expires {_when(i.expires):10}  {left_text}".rstrip())
+    return EXIT_OK
+
+
+def cmd_secrets_check(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    spec = load_config(root).secrets
+    store = open_store(root, spec)
+    infos = store.list()
+    findings = policy.check(
+        infos, datetime.now(UTC), spec, required_names(root, spec), store.tracks_expiry
+    )
+    for f in findings:
+        print(f"  {f.level.upper():4} {f.name}: {f.problem}")
+    failed = sum(f.level == "fail" for f in findings)
+    if failed:
+        print(f"{failed} problem(s) found")
+        return EXIT_FAIL
+    print(f"{len(infos)} secret(s) meet the policy ({spec.backend} backend)")
+    return EXIT_OK
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     findings = run_doctor()
     if args.json:
@@ -185,6 +253,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_runs_parser(sub)
 
+    secrets = sub.add_parser("secrets", help="set, list and check secrets by name")
+    secrets_sub = secrets.add_subparsers(dest="secrets_command", required=True, metavar="ACTION")
+    set_cmd = secrets_sub.add_parser(
+        "set",
+        help="store a new value; it comes from a hidden prompt or stdin, never an argument",
+    )
+    set_cmd.add_argument("name", metavar="NAME")
+    set_cmd.add_argument("--days", type=int, help="days until it expires (default from config)")
+    set_cmd.set_defaults(func=cmd_secrets_set)
+    list_cmd = secrets_sub.add_parser("list", help="names, expiry dates and days left")
+    list_cmd.add_argument("--json", action="store_true")
+    list_cmd.set_defaults(func=cmd_secrets_list)
+    check_cmd = secrets_sub.add_parser(
+        "check", help="fail on expiry problems or names in the example file missing from the store"
+    )
+    check_cmd.set_defaults(func=cmd_secrets_check)
+    for cmd in (set_cmd, list_cmd, check_cmd):
+        cmd.add_argument("--root", default=".", help="project root (default: .)")
+
     doctor = sub.add_parser("doctor", help="check this machine has what the factory needs")
     doctor.add_argument("--json", action="store_true")
     doctor.set_defaults(func=cmd_doctor)
@@ -205,10 +292,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="[factory] %(message)s")
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(RedactFilter())
     try:
         return args.func(args)
-    except (ConfigError, SandboxError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (ConfigError, SandboxError, SecretError) as exc:
+        print(f"error: {redact(str(exc))}", file=sys.stderr)
         return EXIT_USAGE
 
 

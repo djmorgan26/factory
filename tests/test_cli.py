@@ -9,7 +9,7 @@ def test_help_lists_commands(capsys):
     with pytest.raises(SystemExit):
         main(["--help"])
     out = capsys.readouterr().out
-    for command in ("check", "task", "doctor", "contracts"):
+    for command in ("check", "task", "doctor", "contracts", "secrets"):
         assert command in out
 
 
