@@ -65,7 +65,60 @@ class CheckReport(Contract):
     results: list[CheckResult]
 
 
+class Usage(Contract):
+    """What a worker used, when its adapter can tell."""
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_usd: float | None = None
+
+
+class HandoffNote(Contract):
+    """What the next person or agent needs to pick the work up."""
+
+    schema_version: Literal["1"] = SCHEMA_VERSION
+    what_changed: list[str]
+    what_is_left: list[str]
+    risks: list[str]
+    next_step: str
+
+
+WorkerStatus = Literal["done", "failed", "timeout", "error"]
+
+
+class WorkerResult(Contract):
+    """One worker's attempt at a task. The diff and duration are measured by the harness."""
+
+    schema_version: Literal["1"] = SCHEMA_VERSION
+    task_id: str
+    worker: str
+    status: WorkerStatus = Field(
+        description="done: finished; failed: gave up or a step failed; timeout: hit its limit; "
+        "error: the worker or its sandbox broke"
+    )
+    summary: str
+    diff: str = Field(description="Changes made in the sandbox, as a git diff")
+    duration_s: float
+    usage: Usage | None = None
+    handoff: HandoffNote
+
+
+class TaskAttempt(Contract):
+    """A worker's result on a task, and the checks run on its diff with the hidden tests."""
+
+    schema_version: Literal["1"] = SCHEMA_VERSION
+    task_id: str
+    status: CheckStatus = Field(description="pass only when the worker finished and checks pass")
+    reason: str
+    duration_s: float
+    result: WorkerResult
+    evaluation: CheckReport | None = Field(description="None when the diff was not evaluated")
+
+
 CONTRACTS: dict[str, type[Contract]] = {
     "task": Task,
     "check-report": CheckReport,
+    "handoff-note": HandoffNote,
+    "worker-result": WorkerResult,
+    "task-attempt": TaskAttempt,
 }
