@@ -1,0 +1,39 @@
+# Decision records
+
+One file per decision that is hard to reverse. Each record says what would make us revisit it, so a redesign is a planned event, not a surprise. Change a decision with a new record that supersedes the old one; never edit history.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-record-decisions.md) | Record decisions as short records with a revisit condition | Accepted |
+| [0002](0002-swappable-seams.md) | Open standards and small interfaces at every seam | Accepted |
+| [0003](0003-languages.md) | Python core; TypeScript for Pi and the control center | Accepted |
+| [0004](0004-orchestration.md) | LangGraph for workflows, behind an `Orchestrator` interface | Accepted |
+| [0005](0005-workers.md) | Pi and Claude Code as the first two worker adapters | Accepted |
+| [0006](0006-model-gateway.md) | LiteLLM is the only door to models; code uses tier names | Accepted |
+| [0007](0007-local-first.md) | Everything runs locally in Docker before any paid resource | Accepted |
+| [0008](0008-inference-strategy.md) | Who pays for which inference | Accepted |
+| [0009](0009-classifiers.md) | Jev-style classifiers for typed decisions | Accepted |
+| [0010](0010-requirements.md) | Specs with criterion IDs; tests reference IDs, not issues | Accepted |
+| [0011](0011-evidence.md) | A signed evidence manifest for every change | Accepted |
+| [0012](0012-observability.md) | OpenTelemetry everywhere; Grafana first, Langfuse later | Accepted |
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- **Status:** Proposed | Accepted | Superseded by NNNN
+- **Date:** YYYY-MM-DD
+
+## Context
+What forces the decision.
+
+## Decision
+What we do.
+
+## Consequences
+What gets easier, what gets harder.
+
+## Revisit when
+The condition that reopens this decision.
+```
