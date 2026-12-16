@@ -1,0 +1,25 @@
+name: Spike
+description: A time-boxed question to answer before building
+labels: [spike]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The one question this spike answers.
+    validations:
+      required: true
+  - type: input
+    id: time-box
+    attributes:
+      label: Time box
+      placeholder: 2 hours
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: What answer or evidence ends the spike. Hard-to-reverse answers become a decision record.
+    validations:
+      required: true

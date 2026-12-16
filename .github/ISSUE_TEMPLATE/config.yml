@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Does this need an issue?
+    url: https://github.com/djmorgan26/factory/blob/main/docs/workflow.md#does-it-need-an-issue
+    about: Small fixes, refactors and tooling tweaks can go straight to a pull request.

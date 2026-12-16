@@ -246,6 +246,21 @@ Order: get the inner loops working well, connect them, optimize, automate the tr
 
 From phase 3 on, the factory's own backlog runs through the factory.
 
+### Phases 0 and 1 in practice: verification first
+
+A loop is only as good as its checks, so phase 0 builds only what the inner loop needs (a small config file, the task, check result and run record contracts, and a CLI skeleton), and phase 1 is built in this order. LiteLLM, Grafana, LangGraph and the control center wait until the loop works.
+
+| Step | Builds | Why here |
+|---|---|---|
+| 1 | Practice project: a small app with tasks, each with hidden acceptance tests and a known-good fix | The yardstick: eval set, nightly regression run and public demo |
+| 2 | Check runner: runs a repo's checks from config and returns structured results with the useful part of each failure | The core of verification, and what the worker gets back |
+| 3 | Sandbox: a container per task with no credentials, limited egress and resource caps | Lets the worker run unattended and safely |
+| 4 | `Worker` interface with the Claude Code adapter (Pi once LiteLLM is up) | Proves the swappable seam |
+| 5 | Loop runner: retries with check output as feedback, round cap, stuck detection, budget | Turns one attempt into a loop that converges or stops cleanly |
+| 6 | Fresh-context review | The maker never grades its own work |
+| 7 | Run record and evidence manifest, with a trace ID | Every run is debuggable, replayable and provable |
+| 8 | Score the loop on every practice task: pass rate, rounds, time, cost | The first real metric; every later change is judged by it |
+
 ## 8. Alignment and redesign
 
 Rework will happen. The goal is to make it cheap, deliberate and visible.

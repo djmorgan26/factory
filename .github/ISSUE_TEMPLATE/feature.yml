@@ -1,0 +1,31 @@
+name: Feature
+description: A behavior change someone will want to find later
+labels: [feature]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done, and why it matters. One or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: Each one names how it is proven (the check) and where (the environment).
+      placeholder: |
+        - [ ] `factory check` reports fail on an unsolved task (proven by: integration test, local)
+        - [ ] Works on macOS and Linux (proven by: CI matrix)
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this deliberately leaves out.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Links to the plan, decision records, related issues, open questions.
