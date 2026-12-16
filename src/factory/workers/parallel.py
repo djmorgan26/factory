@@ -94,15 +94,16 @@ def apply_diff(folder: Path, diff: str) -> None:
     """Apply a git diff with `git apply` in a throwaway repo, the same way on every OS."""
     if not diff.strip():
         return
-    # Bytes, not text, so Windows never rewrites the patch's line endings.
-    steps = ((["git", "init", "-q"], None), (["git", "apply", "-"], diff.encode("utf-8")))
+    # Bytes, not text, and no autocrlf, so Windows never rewrites line endings.
+    git = ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf"]
+    steps = (([*git, "init", "-q"], None), ([*git, "apply", "-"], diff.encode("utf-8")))
     for command, stdin in steps:
         proc = subprocess.run(
             command, cwd=folder, input=stdin, capture_output=True, timeout=GIT_TIMEOUT_S
         )
         if proc.returncode != 0:
             detail = proc.stderr.decode("utf-8", "replace").strip()
-            raise RuntimeError(f"{' '.join(command)} failed: {detail}")
+            raise RuntimeError(f"git {command[-2]} failed: {detail}")
 
 
 def _broken(job: Job, exc: Exception) -> WorkerResult:
