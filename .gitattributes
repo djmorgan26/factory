@@ -8,3 +8,6 @@
 /.claude/skills/parallel-work/SKILL.md linguist-generated
 /.claude/skills/terraform-operations/SKILL.md linguist-generated
 # END apm generated files: /
+
+# Fuzz seeds are exact bytes; never convert their line endings.
+/fuzz/corpus/** binary

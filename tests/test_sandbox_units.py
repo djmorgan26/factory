@@ -10,7 +10,8 @@ from pydantic import ValidationError
 
 from factory.config import SandboxSpec
 from factory.sandbox.base import is_excluded, workspace_tar
-from factory.sandbox.egress_proxy import EgressProxy, is_allowed
+from factory.sandbox.docker import image_tag
+from factory.sandbox.egress_proxy import BadRequest, EgressProxy, is_allowed, parse_request
 
 
 @pytest.mark.parametrize(
@@ -102,6 +103,37 @@ def test_plain_http_is_forwarded_in_origin_form():
     reply, _, seen = _run_proxy(scenario, allow=["localhost"], allow_private=True)
     assert reply == b"pong"
     assert seen == [b"GET /simple/?q=1 HTTP/1.1\r\n"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "GET http://pypi.org:99999/ HTTP/1.1",  # port out of range
+        "GET http://[pypi.org/ HTTP/1.1",  # broken IPv6 literal
+        "GET https://pypi.org/ HTTP/1.1",  # only http:// or CONNECT
+        "GET pypi.org",  # not three parts
+    ],
+)
+def test_malformed_requests_are_bad_requests(line):
+    with pytest.raises(BadRequest):
+        parse_request(f"{line}\r\n\r\n".encode("latin-1"))
+
+
+def test_connect_port_must_be_ascii_digits():
+    _, host, port, _ = parse_request("CONNECT pypi.org:\u00b2 HTTP/1.1\r\n\r\n".encode("latin-1"))
+    assert (host, port) == ("pypi.org:\u00b2", 443)  # never allowlisted
+
+
+def test_invalid_host_name_does_not_resolve():
+    proxy = EgressProxy(["*.pythonhosted.org"], log=lambda entry: None)
+    allowed, reason, _ = asyncio.run(proxy.decide("a..pythonhosted.org", 443))
+    assert (allowed, reason) == (False, "host did not resolve")
+
+
+def test_base_image_override_changes_the_tag():
+    default, other = SandboxSpec(), SandboxSpec(base_image="python:3.13-slim@sha256:" + "0" * 64)
+    assert default.base_image is None
+    assert image_tag(default) != image_tag(other)
 
 
 def test_exclude_rules():

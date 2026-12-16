@@ -248,6 +248,12 @@ def test_parse_env_errors_name_the_line_not_the_value(line):
     assert "never closed" not in str(err.value)
 
 
+def test_parse_env_lines_end_only_at_newlines():
+    # Found by fuzz/fuzz_env.py: str.splitlines() also split on these.
+    value = "page\x0cbreak line\x85next"
+    assert parse_env(f'A="{value}"\r\nB=2\rC=3') == {"A": value, "B": "2", "C": "3"}
+
+
 def test_env_store_reads_file_then_environment_and_is_read_only(tmp_path):
     env = tmp_path / ".env"
     env.write_text("FROM_FILE=file\nOVERRIDDEN=file\nBLANK=\n", encoding="utf-8")

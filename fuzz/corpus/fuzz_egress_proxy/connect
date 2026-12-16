@@ -1,0 +1,3 @@
+CONNECT files.pythonhosted.org:443 HTTP/1.1
+Host: files.pythonhosted.org:443
+

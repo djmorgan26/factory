@@ -1,0 +1,5 @@
+# comment
+export A=1
+B = 'two words' # note
+C="x\ny\"z"
+D=a#b

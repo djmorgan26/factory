@@ -50,7 +50,10 @@ class SandboxSpec(_Spec):
     image: str = Field(
         default="factory-sandbox", description="Image name; the tag is a hash of its inputs"
     )
-    base_image: str = "ghcr.io/astral-sh/uv:0.13.16-python3.13-trixie-slim"
+    base_image: str | None = Field(
+        default=None,
+        description="Another base image, pinned by digest; unset uses the sandbox Dockerfile's",
+    )
     cpus: float = Field(default=2.0, gt=0)
     memory: str = Field(default="2g", pattern=r"^\d+[kmg]$")
     pids: int = Field(default=512, gt=0)
