@@ -28,7 +28,10 @@ data "google_pubsub_topic" "budget" {
 
 # Function source. Each change gets a new object name and Terraform deletes the old zip;
 # versioning keeps it for a day in case a rollback needs it.
-#trivy:ignore:GCP-0066 Google-managed encryption is enough for public source code.
+# The zip is public source code: Google-managed encryption is enough, and Cloud Audit Logs
+# already record who changes the bucket, so no separate access-log bucket.
+#trivy:ignore:GCP-0066
+#trivy:ignore:GCP-0077
 resource "google_storage_bucket" "source" {
   name                        = "${var.project_id}-${var.name}-source"
   location                    = upper(var.region)
