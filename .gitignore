@@ -10,3 +10,11 @@ build/
 
 # APM dependencies
 apm_modules/
+
+# Terraform: state and local variables never get committed; the lock file does.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
