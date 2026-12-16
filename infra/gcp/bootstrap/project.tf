@@ -23,6 +23,8 @@ locals {
   ]
 }
 
+# The Compute API is not enabled, so no default network exists.
+#trivy:ignore:GCP-0010
 resource "google_project" "factory" {
   project_id      = local.project_id
   name            = var.name

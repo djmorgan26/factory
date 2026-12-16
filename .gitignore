@@ -20,6 +20,8 @@ apm_modules/
 # Committed: non-secret identifiers only. Private values go in terraform.tfvars.
 !*.auto.tfvars
 crash.log
+# Function zips that Terraform builds at plan time.
+infra/**/build/
 # First bootstrap apply only; never committed.
 *_override.tf
 
