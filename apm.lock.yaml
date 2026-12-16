@@ -43,6 +43,42 @@ deployments:
   active_owner: .
   content_hash: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
 - kind: project-relative
+  target: claude
+  value: .claude/skills/parallel-work
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/parallel-work/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
+- kind: project-relative
+  target: claude
+  value: .claude/skills/terraform-operations
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/terraform-operations/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
+- kind: project-relative
   target: codex
   value: .agents/skills/agent-context
   runtime: null
@@ -78,17 +114,65 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+- kind: project-relative
+  target: codex
+  value: .agents/skills/parallel-work
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/parallel-work/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
+- kind: project-relative
+  target: codex
+  value: .agents/skills/terraform-operations
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/terraform-operations/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
 local_deployed_files:
 - .agents/skills/agent-context
 - .agents/skills/agent-context/SKILL.md
 - .agents/skills/github-workflow
 - .agents/skills/github-workflow/SKILL.md
+- .agents/skills/parallel-work
+- .agents/skills/parallel-work/SKILL.md
+- .agents/skills/terraform-operations
+- .agents/skills/terraform-operations/SKILL.md
 - .claude/skills/agent-context
 - .claude/skills/agent-context/SKILL.md
 - .claude/skills/github-workflow
 - .claude/skills/github-workflow/SKILL.md
+- .claude/skills/parallel-work
+- .claude/skills/parallel-work/SKILL.md
+- .claude/skills/terraform-operations
+- .claude/skills/terraform-operations/SKILL.md
 local_deployed_file_hashes:
   .agents/skills/agent-context/SKILL.md: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
   .agents/skills/github-workflow/SKILL.md: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+  .agents/skills/parallel-work/SKILL.md: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
+  .agents/skills/terraform-operations/SKILL.md: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
   .claude/skills/agent-context/SKILL.md: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
   .claude/skills/github-workflow/SKILL.md: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+  .claude/skills/parallel-work/SKILL.md: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
+  .claude/skills/terraform-operations/SKILL.md: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32

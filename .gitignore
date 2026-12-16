@@ -36,3 +36,6 @@ crash.log
 .terraform.tfstate.lock.info
 *.tfplan
 tfplan
+
+# Agent worktrees (parallel work); each is its own checkout.
+.claude/worktrees/
