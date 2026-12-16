@@ -42,10 +42,47 @@ class TasksSpec(_Spec):
     )
 
 
+class SandboxSpec(_Spec):
+    """Where untrusted commands run: an isolated copy of the project, with limits."""
+
+    provider: Literal["docker"] = "docker"
+    image: str = Field(
+        default="factory-sandbox", description="Image name; the tag is a hash of its inputs"
+    )
+    base_image: str = "ghcr.io/astral-sh/uv:0.13.16-python3.13-trixie-slim"
+    cpus: float = Field(default=2.0, gt=0)
+    memory: str = Field(default="2g", pattern=r"^\d+[kmg]$")
+    pids: int = Field(default=512, gt=0)
+    tmp_size: str = Field(default="512m", pattern=r"^\d+[kmg]$")
+    timeout_s: int = Field(default=600, gt=0, description="Default limit for one command")
+    allow_hosts: list[str] = Field(
+        default_factory=list,
+        description="Hosts reachable over HTTP(S); '*.example.com' also matches subdomains",
+    )
+    allow_private: bool = Field(
+        default=False, description="Let allowed hosts resolve to private or local addresses"
+    )
+    exclude: list[str] = Field(
+        default_factory=lambda: [
+            ".git",
+            ".venv",
+            "__pycache__",
+            ".pytest_cache",
+            ".ruff_cache",
+            ".env",
+            ".env.*",
+            "node_modules",
+            "apm_modules",
+        ],
+        description="Never copied in. Names match at any depth; '/name' matches at the root",
+    )
+
+
 class ProjectConfig(_Spec):
     project: ProjectSpec
     checks: list[CheckSpec] = Field(min_length=1)
     tasks: TasksSpec | None = None
+    sandbox: SandboxSpec = Field(default_factory=SandboxSpec)
 
     @model_validator(mode="after")
     def _unique_check_names(self) -> ProjectConfig:

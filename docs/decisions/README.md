@@ -17,6 +17,7 @@ One file per decision that is hard to reverse. Each record says what would make 
 | [0011](0011-evidence.md) | A signed evidence manifest for every change | Accepted |
 | [0012](0012-observability.md) | OpenTelemetry everywhere; Grafana first, Langfuse later | Accepted |
 | [0013](0013-agent-context.md) | AGENTS.md for always-on rules, APM for everything else | Accepted |
+| [0014](0014-sandbox.md) | Sandboxes: a copied workspace behind an allowlist proxy | Accepted |
 
 ## Template
 

@@ -15,6 +15,10 @@ name = "test"
 kind = "pytest"
 run = ["uv", "run", "--quiet", "--frozen", "pytest", "-q", "-p", "no:cacheprovider"]
 
+[sandbox]
+# uv fetches the app's dev tools from PyPI; nothing else is reachable.
+allow_hosts = ["pypi.org", "files.pythonhosted.org"]
+
 [tasks]
 dir = "tasks"
 hidden_tests_into = "tests/hidden"

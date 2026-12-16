@@ -43,3 +43,8 @@ def test_check_json_validates_against_the_contract(tmp_path, capsys):
     report = CheckReport.model_validate_json(capsys.readouterr().out)
     assert report.status == "pass"
     assert report.subject == "demo"
+
+
+def test_sandbox_run_needs_a_command(capsys):
+    assert main(["sandbox", "run", "--"]) == 2
+    assert "give a command" in capsys.readouterr().err

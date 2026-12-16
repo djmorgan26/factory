@@ -27,7 +27,10 @@ packages = ["src/factory"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: runs real checks in a temporary copy of the practice app (needs uv)"]
+markers = [
+    "integration: runs real checks in a temporary copy of the practice app (needs uv)",
+    "docker: starts real sandboxes (needs Docker running Linux containers)",
+]
 
 [tool.ruff]
 line-length = 100
