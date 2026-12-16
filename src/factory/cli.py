@@ -13,6 +13,7 @@ from factory.checks import run_checks
 from factory.config import ConfigError, load_config
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
+from factory.evidence.commands import add_runs_parser
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.tasks import expectation, find_task, load_tasks, verify
 
@@ -181,6 +182,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.set_defaults(func=cmd_sandbox_run)
     prune_cmd = sandbox_sub.add_parser("prune", help="remove sandboxes left behind by a crash")
     prune_cmd.set_defaults(func=cmd_sandbox_prune)
+
+    add_runs_parser(sub)
 
     doctor = sub.add_parser("doctor", help="check this machine has what the factory needs")
     doctor.add_argument("--json", action="store_true")

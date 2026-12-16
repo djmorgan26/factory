@@ -6,6 +6,8 @@ __pycache__/
 dist/
 build/
 .DS_Store
+# Run records and evidence, written by the factory per run.
+.factory/
 
 
 # APM dependencies
