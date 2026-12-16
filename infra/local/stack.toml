@@ -1,0 +1,54 @@
+# The local stack that `factory stack up|down|status|smoke` runs with compose.yaml.
+# Ports, the Postgres password and the LiteLLM master key live in compose.yaml, where each
+# can be overridden by an environment variable (or the repo's .env file).
+
+project = "factory-local"               # docker compose project name
+ollama_url = "http://127.0.0.1:11434"   # Ollama as seen from this machine
+wait_timeout_s = 300                    # how long `up` waits for every service to be healthy
+
+[smoke]
+tier = "fast"
+prompt = "Reply with the single word: ok"
+max_tokens = 16
+timeout_s = 120
+trace_wait_s = 30
+
+# Model tiers (decision 0006): code asks for a tier, never a model. A deployment whose key
+# variable is unset is left out, so the stack starts with no keys and that tier is simply
+# unavailable. Deployments in the same tier share the load. Key variables must also be
+# passed through in compose.yaml. Only providers that do not train on prompts belong here.
+
+[[deployments]]
+tier = "fast"
+model = "ollama_chat/qwen3:4b-instruct"
+api_base = "http://host.docker.internal:11434"   # Ollama on the host, seen from the container
+
+[[deployments]]
+tier = "worker"
+model = "cerebras/qwen-3.8-27b"
+api_key_env = "CEREBRAS_API_KEY"
+
+[[deployments]]
+tier = "worker"
+model = "groq/openai/gpt-oss-20b"
+api_key_env = "GROQ_API_KEY"
+
+[[deployments]]
+tier = "orchestrator"
+model = "groq/openai/gpt-oss-120b"
+api_key_env = "GROQ_API_KEY"
+
+[[deployments]]
+tier = "orchestrator"
+model = "cerebras/gpt-oss-120b"
+api_key_env = "CEREBRAS_API_KEY"
+
+# Copied into the rendered LiteLLM config next to the model list.
+# "os.environ/NAME" makes LiteLLM read the value from its own environment at startup.
+[litellm.general_settings]
+master_key = "os.environ/LITELLM_MASTER_KEY"
+database_url = "os.environ/DATABASE_URL"
+
+[litellm.litellm_settings]
+callbacks = ["otel"]   # spans for every model call, exported to the lgtm service
+drop_params = true

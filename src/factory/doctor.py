@@ -17,6 +17,7 @@ REQUIRED = [
 ]
 OPTIONAL = [
     ("docker", ["docker", "info", "--format", "Docker {{.ServerVersion}}"], "needed for sandboxes"),
+    ("ollama", ["ollama", "--version"], "local models for the fast tier"),
     ("gh", ["gh", "--version"], "GitHub: issues, pull requests, CI runs"),
     ("gcloud", ["gcloud", "--version"], "Google Cloud: secrets, state, infra"),
     ("terraform", ["terraform", "version"], "infrastructure as code in infra/"),
