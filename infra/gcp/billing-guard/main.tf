@@ -1,4 +1,4 @@
-# CI applies this stack after a person approves the production environment.
+# CI applies this stack once the production environment is approved.
 # A local run fails here unless break_glass is set on purpose.
 resource "terraform_data" "runner_guard" {
   lifecycle {

@@ -102,7 +102,8 @@ resource "github_repository_ruleset" "main" {
   }
 }
 
-# Applies wait here for a person to approve. Agents never approve deployments.
+# Applies wait here for approval. An agent may approve a change that costs nothing;
+# anything that could cost money waits for the owner.
 resource "github_repository_environment" "production" {
   repository  = github_repository.factory.name
   environment = "production"

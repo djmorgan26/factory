@@ -41,7 +41,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:0589f6ce5dcfc3c79016fa67b66c546f03b0c8b8439bbe49c3eceb656df7769b
+  content_hash: sha256:df09b1ed4b0f87cd94f4404bffa170ae4649d5ff2480b4906ace973502b3d36f
 - kind: project-relative
   target: claude
   value: .claude/skills/agent-context
@@ -59,7 +59,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
+  content_hash: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
 - kind: project-relative
   target: claude
   value: .claude/skills/github-workflow
@@ -77,7 +77,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+  content_hash: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
 - kind: project-relative
   target: claude
   value: .claude/skills/parallel-work
@@ -95,7 +95,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
+  content_hash: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
 - kind: project-relative
   target: claude
   value: .claude/skills/terraform-operations
@@ -113,7 +113,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
+  content_hash: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
 - kind: project-relative
   target: codex
   value: .agents/skills/agent-context
@@ -131,7 +131,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
+  content_hash: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
 - kind: project-relative
   target: codex
   value: .agents/skills/github-workflow
@@ -149,7 +149,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+  content_hash: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
 - kind: project-relative
   target: codex
   value: .agents/skills/parallel-work
@@ -167,7 +167,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
+  content_hash: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
 - kind: project-relative
   target: codex
   value: .agents/skills/terraform-operations
@@ -185,7 +185,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
+  content_hash: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
 - kind: project-relative
   target: codex
   value: .codex/hooks/factory/scripts/guard_commands.py
@@ -257,7 +257,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:13abd05aa69da98c26d9e98bb0ef29a7b75043f3b95bde210ce051315ab44b0c
+  content_hash: sha256:c7df6281c854c5c173e0b180a5fdc11be3a42690e998413a91687fee489b88eb
 local_deployed_files:
 - .agents/skills/agent-context
 - .agents/skills/agent-context/SKILL.md
@@ -288,18 +288,18 @@ local_deployed_files:
 - .github/instructions/agent-setup.instructions.md
 - .github/instructions/infra.instructions.md
 local_deployed_file_hashes:
-  .agents/skills/agent-context/SKILL.md: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
-  .agents/skills/github-workflow/SKILL.md: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
-  .agents/skills/parallel-work/SKILL.md: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
-  .agents/skills/terraform-operations/SKILL.md: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
+  .agents/skills/agent-context/SKILL.md: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
+  .agents/skills/github-workflow/SKILL.md: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
+  .agents/skills/parallel-work/SKILL.md: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
+  .agents/skills/terraform-operations/SKILL.md: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
   .claude/hooks/factory/scripts/guard_commands.py: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
   .claude/hooks/factory/scripts/session_context.py: sha256:5e4e650949d193a4a26907f6d73072100eea1f91e47fb2d12d16fc3c36e1cd35
   .claude/rules/agent-setup.md: sha256:2713a49f6805818b4935af2111017cb9cfae4ebcbd19aadb3d93253878c825e0
-  .claude/rules/infra.md: sha256:0589f6ce5dcfc3c79016fa67b66c546f03b0c8b8439bbe49c3eceb656df7769b
-  .claude/skills/agent-context/SKILL.md: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
-  .claude/skills/github-workflow/SKILL.md: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
-  .claude/skills/parallel-work/SKILL.md: sha256:a259d6acaf0b66dd049f426a07a3e656c68b50a47f8582d4ab181e1f8d9521aa
-  .claude/skills/terraform-operations/SKILL.md: sha256:d005423fc32459634192cd1bcf622cb3b7fd2078469a2ec919de9f79b7550f32
+  .claude/rules/infra.md: sha256:df09b1ed4b0f87cd94f4404bffa170ae4649d5ff2480b4906ace973502b3d36f
+  .claude/skills/agent-context/SKILL.md: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
+  .claude/skills/github-workflow/SKILL.md: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
+  .claude/skills/parallel-work/SKILL.md: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
+  .claude/skills/terraform-operations/SKILL.md: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
   .codex/hooks/factory/scripts/guard_commands.py: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
   .codex/hooks/factory/scripts/session_context.py: sha256:5e4e650949d193a4a26907f6d73072100eea1f91e47fb2d12d16fc3c36e1cd35
   .github/hooks/factory-guard-commands.json: sha256:602c431902169fabcb50983d71b627c5fd8bf892454db825416517e8f0fba725
@@ -307,4 +307,4 @@ local_deployed_file_hashes:
   .github/hooks/scripts/factory/scripts/guard_commands.py: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
   .github/hooks/scripts/factory/scripts/session_context.py: sha256:5e4e650949d193a4a26907f6d73072100eea1f91e47fb2d12d16fc3c36e1cd35
   .github/instructions/agent-setup.instructions.md: sha256:dac1672aee6aff4837b8ab4095984d2e98dc33350a57ed2a3ba2ad0e38c24a30
-  .github/instructions/infra.instructions.md: sha256:13abd05aa69da98c26d9e98bb0ef29a7b75043f3b95bde210ce051315ab44b0c
+  .github/instructions/infra.instructions.md: sha256:c7df6281c854c5c173e0b180a5fdc11be3a42690e998413a91687fee489b88eb
