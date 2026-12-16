@@ -53,7 +53,7 @@ def run_doctor() -> list[Finding]:
         Finding(
             "docker",
             "pass" if docker else "warn",
-            docker or "not running or not installed; needed for sandboxes (inner loop step 3)",
+            docker or "not running or not installed; needed for sandboxes",
         )
     )
     return findings

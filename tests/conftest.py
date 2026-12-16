@@ -3,14 +3,19 @@ from pathlib import Path
 
 import pytest
 
+from factory.sandbox.docker import docker_ready
+
 REPO = Path(__file__).resolve().parents[1]
 PRACTICE_APP = REPO / "examples" / "practice-app"
 
 
 def pytest_collection_modifyitems(config, items):
-    if shutil.which("uv"):
-        return
-    skip = pytest.mark.skip(reason="uv is not installed")
-    for item in items:
-        if "integration" in item.keywords:
-            item.add_marker(skip)
+    needs = {
+        "integration": (lambda: shutil.which("uv") is not None, "uv is not installed"),
+        "docker": (docker_ready, "Docker with Linux containers is not available"),
+    }
+    for marker, (available, reason) in needs.items():
+        marked = [item for item in items if marker in item.keywords]
+        if marked and not available():
+            for item in marked:
+                item.add_marker(pytest.mark.skip(reason=reason))

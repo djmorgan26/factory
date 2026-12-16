@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from factory.checks import run_checks
 from factory.config import ConfigError, load_config
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
+from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.tasks import expectation, find_task, load_tasks, verify
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
@@ -77,6 +79,33 @@ def cmd_task_verify(args: argparse.Namespace) -> int:
     return status
 
 
+def cmd_sandbox_run(args: argparse.Namespace) -> int:
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        print("give a command after --, for example: factory sandbox run -- ls", file=sys.stderr)
+        return EXIT_USAGE
+    root = Path(args.root).resolve()
+    config = load_config(root)
+    spec = config.sandbox.model_copy(
+        update={"allow_hosts": [*config.sandbox.allow_hosts, *args.allow]}
+    )
+    # Hidden tests and known-good fixes never enter a sandbox.
+    exclude = [f"/{config.tasks.dir}"] if config.tasks else []
+    with open_sandbox(root, spec, exclude) as sandbox:
+        result = sandbox.exec(command, timeout_s=args.timeout)
+        print(result.output, end="")
+        if args.diff:
+            print(sandbox.diff(), end="")
+    status = "timed out" if result.timed_out else f"exit {result.exit_code}"
+    print(f"[sandbox] {status} in {result.duration_s:.1f}s", file=sys.stderr)
+    return EXIT_OK if result.ok else EXIT_FAIL
+
+
+def cmd_sandbox_prune(args: argparse.Namespace) -> int:
+    print(f"removed {prune()} sandbox object(s)")
+    return EXIT_OK
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     findings = run_doctor()
     if args.json:
@@ -135,6 +164,24 @@ def build_parser() -> argparse.ArgumentParser:
     ver.add_argument("--json", action="store_true")
     ver.set_defaults(func=cmd_task_verify)
 
+    sandbox = sub.add_parser("sandbox", help="run commands in an isolated copy of a project")
+    sandbox_sub = sandbox.add_subparsers(dest="sandbox_command", required=True, metavar="ACTION")
+    run = sandbox_sub.add_parser(
+        "run",
+        help="run one command in a fresh sandbox, then remove it",
+        description="Example: factory sandbox run --root examples/practice-app -- uv run pytest",
+    )
+    run.add_argument("--root", default=".", help="project root (default: .)")
+    run.add_argument(
+        "--allow", action="append", default=[], metavar="HOST", help="also allow this host"
+    )
+    run.add_argument("--timeout", type=float, help="seconds before the command is stopped")
+    run.add_argument("--diff", action="store_true", help="print the changes the command made")
+    run.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command")
+    run.set_defaults(func=cmd_sandbox_run)
+    prune_cmd = sandbox_sub.add_parser("prune", help="remove sandboxes left behind by a crash")
+    prune_cmd.set_defaults(func=cmd_sandbox_prune)
+
     doctor = sub.add_parser("doctor", help="check this machine has what the factory needs")
     doctor.add_argument("--json", action="store_true")
     doctor.set_defaults(func=cmd_doctor)
@@ -154,9 +201,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="[factory] %(message)s")
     try:
         return args.func(args)
-    except ConfigError as exc:
+    except (ConfigError, SandboxError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
