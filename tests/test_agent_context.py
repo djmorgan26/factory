@@ -102,6 +102,8 @@ def test_relative_markdown_links_resolve():
         "certs/server.pem",
         "apm_modules/pkg/SKILL.md",
         ".claude/worktrees/agent-x/README.md",
+        ".factory/runs/20261216T000000000000Z-abc123/run.json",
+        "examples/practice-app/.factory/runs/20261216T000000000000Z-abc123/diff.patch",
     ],
 )
 def test_sensitive_and_generated_files_are_ignored(path):

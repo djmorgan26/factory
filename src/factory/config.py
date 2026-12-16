@@ -39,7 +39,14 @@ class TasksSpec(_Spec):
         description="Checks that run the hidden tests; only these may fail on an unsolved task",
     )
     exclude: list[str] = Field(
-        default_factory=lambda: [".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".git"]
+        default_factory=lambda: [
+            ".venv",
+            "__pycache__",
+            ".pytest_cache",
+            ".ruff_cache",
+            ".git",
+            ".factory",
+        ]
     )
 
 
@@ -74,6 +81,7 @@ class SandboxSpec(_Spec):
             ".env.*",
             "node_modules",
             "apm_modules",
+            ".factory",
         ],
         description="Never copied in. Names match at any depth; '/name' matches at the root",
     )

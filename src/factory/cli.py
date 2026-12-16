@@ -17,6 +17,7 @@ from factory.checks import run_checks
 from factory.config import ConfigError, load_config
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
+from factory.evidence.commands import add_runs_parser
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
 from factory.secrets.base import check_name
@@ -249,6 +250,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.set_defaults(func=cmd_sandbox_run)
     prune_cmd = sandbox_sub.add_parser("prune", help="remove sandboxes left behind by a crash")
     prune_cmd.set_defaults(func=cmd_sandbox_prune)
+
+    add_runs_parser(sub)
 
     secrets = sub.add_parser("secrets", help="set, list and check secrets by name")
     secrets_sub = secrets.add_subparsers(dest="secrets_command", required=True, metavar="ACTION")
