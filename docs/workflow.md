@@ -46,7 +46,7 @@ When unsure, skip the issue and write a good PR body. An issue can always be ope
 ## Merging
 
 - Every change reaches `main` through a PR. Merges are squash only, and the branch is deleted after merge.
-- The owner merges, or lets the agent building the factory merge once checks pass. Agents that the factory itself runs never merge.
+- Agents building the factory may merge once checks pass, when the change costs nothing. Anything that could cost money waits for the owner. Agents that the factory itself runs never merge.
 - A PR is ready when its checks pass and its body shows how it was verified.
 
 ## Agents follow the same rules

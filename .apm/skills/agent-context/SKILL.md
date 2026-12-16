@@ -5,48 +5,28 @@ description: Decides where a piece of agent guidance belongs (AGENTS.md, a scope
 
 # agent-context
 
-## Inputs
+`docs/context.md` holds the placement test, budgets and layout, and wins over this file.
 
-- The guidance: what an agent should know or do, and the evidence it is needed (a repeated mistake, a procedure pasted more than twice, a rule that broke).
-- `docs/context.md`: the placement rules and budgets. Read it first; it wins over this file if they disagree.
-- `AGENTS.md`, `apm.yml` and everything under `.apm/`.
+## Add or change guidance
 
-## Steps
+1. Run the quick test in `docs/context.md`; pick one home. Extend what already exists before adding a near-duplicate.
+2. Write at the source (`AGENTS.md`, `.apm/`), never in generated folders.
+3. A rule that must never break becomes a hook, check or test. Words alone are a request.
+4. `uv run apm install`, then `uv run factory check`. Commit source, generated files and `apm.lock.yaml` together.
 
-### Mode 1: add or change guidance
+## Writing a hook
 
-1. Run the quick test in `docs/context.md` and pick one home. Drop the guidance if a capable agent would do it anyway, or if the code, config or `--help` already says it.
-2. Search for an existing home: `AGENTS.md`, `.apm/`, `docs/decisions/`. Extend or replace what is there rather than adding a near-duplicate.
-3. Write it at the source, never in a generated folder (`.claude/`, `.agents/`, `.github/instructions/`). Make it specific and checkable: "Run `uv run factory check`", not "test your changes".
-4. A rule that must never break becomes a check, test or hook as well as (or instead of) words.
-5. Deploy and verify: `uv run apm install`, then `uv run factory check`.
-6. If the change records a hard-to-reverse choice, add a decision record.
+- One JSON file in `.apm/hooks/`, scripts in `.apm/hooks/scripts/`, referenced as `./scripts/<name>.py`. APM rewrites the paths per target.
+- Run scripts as `uv run --no-project --quiet python ./scripts/<name>.py`: `python3` is missing on Windows, and the standard library keeps start-up near 30 ms.
+- Payloads differ: Claude Code and Codex send `tool_input`, Copilot sends `toolName` and `toolArgs` (a JSON string). Deny with exit code 2 and the reason on stderr (Claude Code, Codex) or `{"permissionDecision": "deny", ...}` on stdout (Copilot).
+- Fail open: catch every error and exit 0. A broken guard must never block normal work; server-side rules are the real boundary.
+- Prove it fires: tests in `tests/test_hooks.py` pipe payloads to the script for each block and for normal commands.
 
-### Mode 2: prune
+## Prune
 
-1. For each line of `AGENTS.md` and each primitive in `.apm/`: delete it if it is obvious, restated by code, or no longer true; move it if a cheaper home fits (always-on to scoped, words to a check).
-2. Re-verify each link under "Sources" in `docs/context.md` and update its date.
-3. Deploy and verify as in mode 1.
-
-## Done when
-
-- [ ] Each piece of guidance has exactly one source, in the home the quick test picks.
-- [ ] `AGENTS.md` and every skill are within the budgets in `docs/context.md`.
-- [ ] `uv run factory check` passes, including the `agents` check (`apm audit --ci`).
-- [ ] No `CLAUDE.md` or `CLAUDE.local.md` exists.
-
-## Sources of truth
-
-- Placement rules and budgets: `docs/context.md`.
-- APM primitives and layout: https://microsoft.github.io/apm/producer/write-primitives/ (last verified 2026-12-16).
-- Agent Skills format: https://agentskills.io/specification (last verified 2026-12-16).
+Delete what is obvious, restated by code, or no longer true. Move what has a cheaper home (always-on to scoped, words to a check). Re-verify the sources in `docs/context.md` and update their dates.
 
 ## Escalate when
 
-- The guidance needs a hook that runs code on other people's machines or reaches the network.
-- Adding a third-party APM package or MCP server (it is a supply chain change).
+- A hook would reach the network, or you would add a third-party APM package or MCP server (a supply chain change).
 - Two instructions contradict each other and the right one is unclear.
-
-## Output
-
-The diff, plus one line per change: what moved, added or went away, the home it landed in, and why.

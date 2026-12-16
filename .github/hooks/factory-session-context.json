@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "uv run --no-project --quiet python .github/hooks/scripts/factory/scripts/session_context.py",
+        "timeoutSec": 30
+      }
+    ]
+  },
+  "version": 1
+}

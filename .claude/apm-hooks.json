@@ -1,0 +1,28 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "uv run --no-project --quiet python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/factory/scripts/guard_commands.py\" --protect main --break-glass infra/gcp/bootstrap",
+          "timeout": 15
+        }
+      ],
+      "_apm_source": "_local/factory"
+    }
+  ],
+  "SessionStart": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "uv run --no-project --quiet python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/factory/scripts/session_context.py\"",
+          "timeout": 30
+        }
+      ],
+      "_apm_source": "_local/factory"
+    }
+  ]
+}

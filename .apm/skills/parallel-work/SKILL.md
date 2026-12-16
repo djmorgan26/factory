@@ -5,33 +5,23 @@ description: Splits work into independent slices and runs them at the same time 
 
 # parallel-work
 
-Parallel work is how a factory gets to the outcome faster; checks, review and evidence are how it stays good. Default to parallel whenever slices do not depend on each other's unfinished output.
+Default to parallel whenever slices do not depend on each other's unfinished output. Checks, review and evidence keep the speed from costing quality.
 
 ## Steps
 
-1. **Map the work.** For each slice, list the files it owns, the contracts it uses or produces, and what it depends on.
-2. **Cut along ownership.** Each file has one owner. Shared files get small, append-only edits that are easy to merge. If slices need a shared interface, define it first, or give it to one slice and let the others code against its shape.
-3. **Serialize only real dependencies.** A slice that needs another's output waits; everything else starts now.
-4. **Size to capacity.** Run as many slices as the machine and the reviewer can absorb. Fewer at once for heavy jobs (containers, large builds).
-5. **Write a self-contained brief per slice:**
-   - the goal and the issue it serves;
-   - what to read first;
-   - the files it owns and the files that are off limits;
-   - how to verify, with exact commands;
-   - the definition of done;
-   - who merges.
-6. **Isolate each slice:** its own worktree, branch and pull request.
-7. **Integrate.** Review each PR on its own merits. Merge in dependency order. When a PR conflicts, merge the base branch into it and rerun the checks; never force-push shared branches.
-8. **Harvest.** Once a slice's area settles, turn what was learned into a skill or template.
+1. **Cut along ownership.** Each file has one owning slice. Shared files get small, append-only edits. A shared interface is defined first, or owned by one slice while the others code against its shape.
+2. **Serialize only real dependencies.** Everything else starts now, as many at once as the machine and the reviewer can absorb.
+3. **Brief each slice so it can work alone:** the goal and issue, what to read first, files it owns and files that are off limits, exact verification commands, the definition of done, and who merges.
+4. **Isolate:** one worktree, branch and pull request per slice.
+5. **Integrate** in dependency order. On a conflict, merge the base branch in and rerun the checks.
+6. **Harvest.** Once an area settles, turn what was learned into a skill or template.
 
 ## Done when
 
-- [ ] Every slice merged or deliberately dropped, each with its checks green.
-- [ ] No two slices edited the same lines without a reviewed resolution.
+- [ ] Every slice merged or deliberately dropped, each with checks green.
 - [ ] Follow-up work is captured as issues.
 
 ## Escalate when
 
-- Two slices need incompatible changes to a shared interface.
-- Slices start overlapping in scope while running.
+- Two slices need incompatible changes to a shared interface, or start overlapping in scope.
 - Resource limits (memory, rate limits, paid quotas) would be exceeded.

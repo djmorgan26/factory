@@ -3,8 +3,20 @@
 /.agents/skills/github-workflow/SKILL.md linguist-generated
 /.agents/skills/parallel-work/SKILL.md linguist-generated
 /.agents/skills/terraform-operations/SKILL.md linguist-generated
+/.claude/hooks/factory/scripts/guard_commands.py linguist-generated
+/.claude/hooks/factory/scripts/session_context.py linguist-generated
+/.claude/rules/agent-setup.md linguist-generated
+/.claude/rules/infra.md linguist-generated
 /.claude/skills/agent-context/SKILL.md linguist-generated
 /.claude/skills/github-workflow/SKILL.md linguist-generated
 /.claude/skills/parallel-work/SKILL.md linguist-generated
 /.claude/skills/terraform-operations/SKILL.md linguist-generated
+/.codex/hooks/factory/scripts/guard_commands.py linguist-generated
+/.codex/hooks/factory/scripts/session_context.py linguist-generated
+/.github/hooks/factory-guard-commands.json linguist-generated
+/.github/hooks/factory-session-context.json linguist-generated
+/.github/hooks/scripts/factory/scripts/guard_commands.py linguist-generated
+/.github/hooks/scripts/factory/scripts/session_context.py linguist-generated
+/.github/instructions/agent-setup.instructions.md linguist-generated
+/.github/instructions/infra.instructions.md linguist-generated
 # END apm generated files: /
