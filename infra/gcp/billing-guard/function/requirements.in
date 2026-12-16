@@ -1,0 +1,4 @@
+# Direct dependencies. requirements.txt pins them and everything they pull in.
+functions-framework
+google-auth
+requests

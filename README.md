@@ -30,6 +30,12 @@ With Docker running, run a command in a sandbox: an isolated copy of the project
 uv run factory sandbox run --root examples/practice-app -- uv run pytest -q
 ```
 
+Secrets are asked for by name; [.env.example](.env.example) lists them all. They live in Google Secret Manager, or in a local `.env` with `backend = "env"` under `[secrets]` in `factory.toml`. Every value expires.
+
+```bash
+uv run factory secrets check
+```
+
 ## Start here
 
 | Read | For |

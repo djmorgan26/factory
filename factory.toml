@@ -22,3 +22,8 @@ run = ["uv", "run", "--quiet", "pytest", "-q", "-rs"]
 name = "agents"
 kind = "generic"
 run = ["uv", "run", "--quiet", "apm", "audit", "--ci"]
+
+# Secrets live in Google Secret Manager. People without Google Cloud use backend = "env".
+[secrets]
+backend = "gcp"
+project = "factory-22100f"

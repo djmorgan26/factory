@@ -5,6 +5,8 @@ import {
   id = "factory"
 }
 
+# Public on purpose: the factory is built in the open.
+#trivy:ignore:GIT-0001
 resource "github_repository" "factory" {
   name                        = var.github_repository
   description                 = "software factory"
