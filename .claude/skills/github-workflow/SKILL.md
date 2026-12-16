@@ -1,6 +1,6 @@
 ---
 name: github-workflow
-description: Decides whether work needs a GitHub issue, then writes issues and pull requests in this repo's shape, with branches, titles and native links to issues. Use when starting a piece of work, opening an issue or sub-issue, or opening or describing a pull request. Not for reviewing code or merging, and never merges a pull request.
+description: Decides whether work needs a GitHub issue, then writes issues and pull requests in this repo's shape, with branches, titles and native links to issues. Use when starting a piece of work, opening an issue or sub-issue, or opening or describing a pull request. Not for reviewing code. Merges only when the owner has allowed it.
 ---
 
 # github-workflow
@@ -39,6 +39,15 @@ description: Decides whether work needs a GitHub issue, then writes issues and p
 3. Push and open: `git push -u origin HEAD`, then `gh pr create --base main --title "<title>" --body-file <file>`.
 4. Confirm the links: `gh pr view --json closingIssuesReferences --jq '.closingIssuesReferences[].number'` lists every issue the PR closes.
 
+### Mode 4: merge
+
+Only when the owner has allowed agents to merge.
+
+1. Wait for checks: `gh pr checks <number> --watch`. Every check passes.
+2. If the PR conflicts with `main`, merge `main` into the branch and push; do not rebase or force-push.
+3. Merge: `gh pr merge <number> --squash`. The branch is deleted automatically.
+4. Confirm the linked issues closed: `gh issue view <number> --json state`.
+
 ## Done when
 
 - [ ] Work that needs an issue has one, in the right milestone; work that does not, has none.
@@ -56,8 +65,8 @@ description: Decides whether work needs a GitHub issue, then writes issues and p
 
 - The work touches a stated non-goal in `NORTH_STAR.md`.
 - Two open issues overlap and it is unclear which one owns the work.
-- Asked to merge, force-push to `main`, or delete someone else's branch: stop and ask the owner.
+- Asked to merge without the owner's go-ahead, push to `main`, or delete someone else's branch: stop and ask the owner.
 
 ## Output
 
-An issue URL, a branch, and a PR URL whose closing references match the issues it finishes.
+An issue URL, a branch, and a PR URL whose closing references match the issues it finishes; after a merge, the squash commit on `main`.

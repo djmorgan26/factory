@@ -1,0 +1,9 @@
+# Agent setup for working on this repo, managed by APM (https://microsoft.github.io/apm/).
+# Author primitives in .apm/, then run `uv run apm install` to deploy them to each target.
+# How to decide what goes where: docs/context.md
+
+name: factory
+version: 0.1.0
+description: Skills and agent setup for building the factory
+targets: [claude, copilot, codex]
+includes: auto

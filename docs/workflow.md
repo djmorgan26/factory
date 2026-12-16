@@ -46,9 +46,9 @@ When unsure, skip the issue and write a good PR body. An issue can always be ope
 ## Merging
 
 - Every change reaches `main` through a PR. Merges are squash only, and the branch is deleted after merge.
-- The owner approves and merges. Agents open PRs, never merge them.
+- The owner merges, or lets the agent building the factory merge once checks pass. Agents that the factory itself runs never merge.
 - A PR is ready when its checks pass and its body shows how it was verified.
 
 ## Agents follow the same rules
 
-The [github-workflow skill](../.claude/skills/github-workflow/SKILL.md) holds the steps for writing issues and PRs, so people and agents produce the same shape. Agent PRs include the evidence from their run.
+The [github-workflow skill](../.apm/skills/github-workflow/SKILL.md) holds the steps for writing issues and PRs, so people and agents produce the same shape. Agent PRs include the evidence from their run.

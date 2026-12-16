@@ -16,6 +16,7 @@ One file per decision that is hard to reverse. Each record says what would make 
 | [0010](0010-requirements.md) | Specs with criterion IDs; tests reference IDs, not issues | Accepted |
 | [0011](0011-evidence.md) | A signed evidence manifest for every change | Accepted |
 | [0012](0012-observability.md) | OpenTelemetry everywhere; Grafana first, Langfuse later | Accepted |
+| [0013](0013-agent-context.md) | AGENTS.md for always-on rules, APM for everything else | Accepted |
 
 ## Template
 

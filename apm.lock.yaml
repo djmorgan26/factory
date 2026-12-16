@@ -1,0 +1,94 @@
+lockfile_version: '4'
+apm_version: 0.42.0
+manifest_targets:
+- claude
+- codex
+- copilot
+dependencies: []
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agent-context
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agent-context/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
+- kind: project-relative
+  target: claude
+  value: .claude/skills/github-workflow
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/github-workflow/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-context
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/agent-context/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
+- kind: project-relative
+  target: codex
+  value: .agents/skills/github-workflow
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/github-workflow/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+local_deployed_files:
+- .agents/skills/agent-context
+- .agents/skills/agent-context/SKILL.md
+- .agents/skills/github-workflow
+- .agents/skills/github-workflow/SKILL.md
+- .claude/skills/agent-context
+- .claude/skills/agent-context/SKILL.md
+- .claude/skills/github-workflow
+- .claude/skills/github-workflow/SKILL.md
+local_deployed_file_hashes:
+  .agents/skills/agent-context/SKILL.md: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
+  .agents/skills/github-workflow/SKILL.md: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5
+  .claude/skills/agent-context/SKILL.md: sha256:e8766c42cd8f71cab03b8714034f420d182686e6ceb5e65788fb1de4fcab4b69
+  .claude/skills/github-workflow/SKILL.md: sha256:87fb74d937b897af8830e328a55de670b3b73013930401a60ad66fe11d2e8cf5

@@ -34,3 +34,4 @@ uv run factory task verify --all --root examples/practice-app
 | [docs/alignment-review.md](docs/alignment-review.md) | The review template used at every phase gate |
 | [docs/workflow.md](docs/workflow.md) | How work is tracked: issues, pull requests, links and history |
 | [AGENTS.md](AGENTS.md) | Rules every agent follows in this repo |
+| [docs/context.md](docs/context.md) | Where agent guidance lives: instructions, skills, agents, hooks, and how APM manages them |
