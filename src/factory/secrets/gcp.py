@@ -10,7 +10,9 @@ Google deletes a secret for good at its `expire_time`.
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from pydantic import SecretStr
@@ -41,8 +43,29 @@ def make_client() -> Any:
         ) from None
 
 
+def adc_file() -> Path:
+    """Where Application Default Credentials live: the file Google's libraries read first."""
+    explicit = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+    if explicit:
+        return Path(explicit)
+    config = os.environ.get("CLOUDSDK_CONFIG")
+    if config:
+        folder = Path(config)
+    elif os.name == "nt" and os.environ.get("APPDATA"):
+        folder = Path(os.environ["APPDATA"]) / "gcloud"
+    else:
+        folder = Path.home() / ".config" / "gcloud"
+    return folder / "application_default_credentials.json"
+
+
 def gcp_ready() -> bool:
-    """True when the SDK is installed and Application Default Credentials are found."""
+    """True when the SDK is installed and an Application Default Credentials file loads.
+
+    Without the file, `google.auth.default()` falls back to probing the Compute Engine
+    metadata server, which takes seconds to time out off Google Cloud. So check it first.
+    """
+    if not adc_file().is_file():
+        return False
     try:
         import google.auth
 

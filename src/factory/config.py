@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 CONFIG_FILE = "factory.toml"
+MAX_SECRET_DAYS = 365  # Owner's rule (decision 0015): no secret value lives longer than this.
 
 
 class ConfigError(Exception):
@@ -84,7 +85,12 @@ class SecretsSpec(_Spec):
     backend: Literal["env", "gcp"] = "env"
     project: str | None = Field(default=None, description="Google Cloud project, for gcp")
     default_days: int = Field(default=90, gt=0, description="Validity when none is given")
-    max_days: int = Field(default=365, gt=0, description="Longest validity after a value is set")
+    max_days: int = Field(
+        default=MAX_SECRET_DAYS,
+        gt=0,
+        le=MAX_SECRET_DAYS,
+        description="Longest validity after a value is set; a hard rule, never above 365",
+    )
     warn_days: int = Field(default=30, ge=0, description="Warn this many days before expiry")
     env_file: str = Field(default=".env", description="Values for the env backend; never commit")
     example_file: str = Field(

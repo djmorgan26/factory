@@ -16,7 +16,7 @@ from factory.config import ConfigError, SecretsSpec, load_config
 from factory.secrets import open_store, policy, redaction, required_names
 from factory.secrets.base import SecretError, SecretInfo
 from factory.secrets.env import EnvStore, parse_env
-from factory.secrets.gcp import GcpStore
+from factory.secrets.gcp import GcpStore, adc_file, gcp_ready
 
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
 SPEC = SecretsSpec(backend="gcp", project="demo")
@@ -173,7 +173,22 @@ def test_spec_rejects_inconsistent_settings():
     with pytest.raises(ValueError, match="needs a project"):
         SecretsSpec(backend="gcp")
     with pytest.raises(ValueError, match="default_days"):
-        SecretsSpec(default_days=400)
+        SecretsSpec(default_days=200, max_days=100)
+    with pytest.raises(ValueError, match="less than or equal to 365"):
+        SecretsSpec(max_days=366)
+    assert SecretsSpec(max_days=365).max_days == 365
+
+
+def test_gcp_ready_looks_only_at_the_credentials_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(tmp_path / "missing.json"))
+    assert gcp_ready() is False
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(bad))
+    assert gcp_ready() is False
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS")
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(tmp_path))
+    assert adc_file() == tmp_path / "application_default_credentials.json"
 
 
 # --- redaction ---------------------------------------------------------------------------
