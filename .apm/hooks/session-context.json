@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --quiet python ./scripts/session_context.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

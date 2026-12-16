@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --quiet python ./scripts/guard_commands.py --protect main --break-glass infra/gcp/bootstrap",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
