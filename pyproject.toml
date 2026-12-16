@@ -11,9 +11,15 @@ dependencies = [
 [project.scripts]
 factory = "factory.cli:main"
 
+[project.optional-dependencies]
+gcp = [
+    "google-cloud-secret-manager>=2.34.0",
+]
+
 [dependency-groups]
 dev = [
     "apm-cli==0.42.0",
+    "factory[gcp]",
     "pytest>=8.3",
     "ruff>=0.8",
 ]
@@ -30,6 +36,7 @@ testpaths = ["tests"]
 markers = [
     "integration: runs real checks in a temporary copy of the practice app (needs uv)",
     "docker: starts real sandboxes (needs Docker running Linux containers)",
+    "gcp: uses Secret Manager in the configured project (needs Application Default Credentials)",
 ]
 
 [tool.ruff]
