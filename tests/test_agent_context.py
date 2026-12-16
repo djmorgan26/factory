@@ -101,6 +101,7 @@ def test_relative_markdown_links_resolve():
         "keys/service-account.json",
         "certs/server.pem",
         "apm_modules/pkg/SKILL.md",
+        ".claude/worktrees/agent-x/README.md",
     ],
 )
 def test_sensitive_and_generated_files_are_ignored(path):
