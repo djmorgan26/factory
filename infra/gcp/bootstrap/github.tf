@@ -136,3 +136,16 @@ resource "github_actions_variable" "ci" {
   variable_name = each.key
   value         = each.value
 }
+
+resource "github_repository_dependabot_security_updates" "factory" {
+  repository = github_repository.factory.name
+  enabled    = true
+}
+
+# Every action must be pinned to a full commit SHA.
+resource "github_actions_repository_permissions" "factory" {
+  repository           = github_repository.factory.name
+  enabled              = true
+  allowed_actions      = "all"
+  sha_pinning_required = true
+}

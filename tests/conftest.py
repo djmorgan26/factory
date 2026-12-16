@@ -1,3 +1,4 @@
+import os
 import shutil
 from pathlib import Path
 
@@ -15,6 +16,10 @@ def pytest_collection_modifyitems(config, items):
         "integration": (lambda: shutil.which("uv") is not None, "uv is not installed"),
         "docker": (docker_ready, "Docker with Linux containers is not available"),
         "gcp": (gcp_ready, "Google Application Default Credentials are not available"),
+        "stack": (
+            lambda: os.environ.get("FACTORY_STACK_TESTS") == "1",
+            "pulls large images; set FACTORY_STACK_TESTS=1 to run",
+        ),
     }
     for marker, (available, reason) in needs.items():
         marked = [item for item in items if marker in item.keywords]

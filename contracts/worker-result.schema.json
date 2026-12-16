@@ -47,11 +47,12 @@
     },
     "Usage": {
       "additionalProperties": false,
-      "description": "What a worker used, when its adapter can tell.",
+      "description": "Tokens and cost, when known. None means the adapter could not tell, not zero.",
       "properties": {
         "input_tokens": {
           "anyOf": [
             {
+              "minimum": 0,
               "type": "integer"
             },
             {
@@ -64,6 +65,7 @@
         "output_tokens": {
           "anyOf": [
             {
+              "minimum": 0,
               "type": "integer"
             },
             {
@@ -76,6 +78,7 @@
         "cost_usd": {
           "anyOf": [
             {
+              "minimum": 0,
               "type": "number"
             },
             {
