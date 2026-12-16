@@ -1,6 +1,10 @@
 # BEGIN apm generated files: /
 /.agents/skills/agent-context/SKILL.md linguist-generated
 /.agents/skills/github-workflow/SKILL.md linguist-generated
+/.agents/skills/parallel-work/SKILL.md linguist-generated
+/.agents/skills/terraform-operations/SKILL.md linguist-generated
 /.claude/skills/agent-context/SKILL.md linguist-generated
 /.claude/skills/github-workflow/SKILL.md linguist-generated
+/.claude/skills/parallel-work/SKILL.md linguist-generated
+/.claude/skills/terraform-operations/SKILL.md linguist-generated
 # END apm generated files: /
