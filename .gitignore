@@ -10,3 +10,29 @@ build/
 
 # APM dependencies
 apm_modules/
+
+# Terraform: state and local variables never get committed; the lock file does.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+# Committed: non-secret identifiers only. Private values go in terraform.tfvars.
+!*.auto.tfvars
+crash.log
+# First bootstrap apply only; never committed.
+*_override.tf
+
+# Secrets and credentials, whatever tool made them.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*service-account*.json
+.terraform.tfstate.lock.info
+*.tfplan
+tfplan

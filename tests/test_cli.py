@@ -16,7 +16,10 @@ def test_help_lists_commands(capsys):
 def test_doctor_json(capsys):
     main(["doctor", "--json"])
     findings = json.loads(capsys.readouterr().out)
-    assert {f["name"] for f in findings} == {"python", "uv", "git", "docker"}
+    from factory.doctor import OPTIONAL, REQUIRED
+
+    expected = {"python"} | {name for name, *_ in REQUIRED + OPTIONAL}
+    assert {f["name"] for f in findings} == expected
     assert all(f["status"] in {"pass", "warn", "fail"} for f in findings)
 
 
