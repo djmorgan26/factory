@@ -17,3 +17,8 @@ run = ["uv", "run", "--quiet", "ruff", "format", "--check", "."]
 name = "test"
 kind = "pytest"
 run = ["uv", "run", "--quiet", "pytest", "-q"]
+
+[[checks]]
+name = "agents"
+kind = "generic"
+run = ["uv", "run", "--quiet", "apm", "audit", "--ci"]

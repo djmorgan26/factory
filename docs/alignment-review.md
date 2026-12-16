@@ -39,6 +39,7 @@ Pass or fail, with one example each.
 - Work since the last review that serves no goal:
 - Work that touches a non-goal:
 - Decision records whose "revisit when" condition is now true:
+- Agent guidance to cut or move (see [docs/context.md](context.md)), and sources there to re-verify:
 
 ## 4. What should we throw away?
 
