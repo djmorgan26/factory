@@ -65,7 +65,8 @@ class SandboxSpec(_Spec):
     timeout_s: int = Field(default=600, gt=0, description="Default limit for one command")
     allow_hosts: list[str] = Field(
         default_factory=list,
-        description="Hosts reachable over HTTP(S); '*.example.com' also matches subdomains",
+        description="Reachable hosts: 'host' (ports 80 and 443), '*.example.com' for "
+        "subdomains, or either with ':port'",
     )
     allow_private: bool = Field(
         default=False, description="Let allowed hosts resolve to private or local addresses"
