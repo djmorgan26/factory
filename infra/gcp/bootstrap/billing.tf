@@ -51,10 +51,18 @@ resource "google_service_account" "builder" {
   display_name = "Builds Cloud Run functions"
 }
 
+# projectManager can unlink billing; browser adds resourcemanager.projects.get,
+# which reading the project's billing info requires.
 resource "google_project_iam_member" "billing_guard" {
-  project = google_project.factory.project_id
-  role    = "roles/billing.projectManager"
-  member  = google_service_account.billing_guard.member
+  for_each = toset(["roles/billing.projectManager", "roles/browser"])
+  project  = google_project.factory.project_id
+  role     = each.value
+  member   = google_service_account.billing_guard.member
+}
+
+moved {
+  from = google_project_iam_member.billing_guard
+  to   = google_project_iam_member.billing_guard["roles/billing.projectManager"]
 }
 
 resource "google_project_iam_member" "builder" {
