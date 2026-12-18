@@ -1,0 +1,2 @@
+GET http://[pypi.org/ HTTP/1.1
+

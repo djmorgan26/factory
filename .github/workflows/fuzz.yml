@@ -1,0 +1,38 @@
+# Atheris fuzzers (fuzz/) built and run by ClusterFuzzLite. Short on purpose: a few
+# minutes per pull request on a free runner. A crash fails the job, and the crashing
+# input is uploaded as an artifact; add it to fuzz/corpus/<fuzzer>/ with the fix.
+name: fuzz
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Build fuzzers
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: python
+          sanitizer: address
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          keep-unaffected-fuzz-targets: true
+
+      - name: Run fuzzers
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          mode: code-change
+          sanitizer: address
+          fuzz-seconds: 180 # shared by all fuzzers
+          github-token: ${{ secrets.GITHUB_TOKEN }}

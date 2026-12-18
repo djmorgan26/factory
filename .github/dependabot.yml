@@ -53,16 +53,32 @@ updates:
       include: scope
     labels: []
 
-  # Dependabot only bumps literal FROM lines. The sandbox base image is passed
-  # in as a build arg from factory config, so this finds nothing until the
-  # Dockerfile names the image itself.
+  # Base images are pinned by digest on literal FROM lines, which Dependabot bumps.
   - package-ecosystem: docker
-    directory: "/src/factory/sandbox"
+    directories:
+      - "/src/factory/sandbox"
+      - "/.clusterfuzzlite"
     schedule:
       interval: weekly
       day: monday
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    labels: []
+
+  # Hash-pinned dependencies for the fuzz build image (its Python is older).
+  - package-ecosystem: pip
+    directory: "/.clusterfuzzlite"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      fuzz:
+        update-types: [minor, patch]
     commit-message:
       prefix: chore
       include: scope

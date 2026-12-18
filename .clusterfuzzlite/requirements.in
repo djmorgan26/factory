@@ -1,0 +1,2 @@
+# Runtime dependencies of the code the fuzzers import, for the build image's Python.
+pydantic
