@@ -26,12 +26,31 @@ HEADER_LIMIT = 64 * 1024
 HEADER_TIMEOUT_S = 30
 
 
-def is_allowed(host: str, rules: Iterable[str]) -> bool:
-    """Exact host names, or '*.example.com' for any subdomain of example.com."""
+def _parse_rule(rule: str) -> tuple[str, int | None]:
+    rule = rule.lower().rstrip(".")
+    host, sep, port = rule.rpartition(":")
+    if sep and host and port.isdigit():
+        return host.rstrip("."), int(port)
+    return rule, None
+
+
+def is_allowed(
+    host: str,
+    rules: Iterable[str],
+    port: int | None = None,
+    default_ports: Iterable[int] = DEFAULT_PORTS,
+) -> bool:
+    """Rules are `host`, `*.example.com` (any subdomain) or either with `:port`.
+
+    A rule without a port allows the default ports (80 and 443). With `port=None`,
+    only the host is checked.
+    """
     host = host.lower().rstrip(".")
     for rule in rules:
-        rule = rule.lower().rstrip(".")
-        if host == rule or (rule.startswith("*.") and host.endswith(rule[1:])):
+        rule_host, rule_port = _parse_rule(rule)
+        if host != rule_host and not (rule_host.startswith("*.") and host.endswith(rule_host[1:])):
+            continue
+        if port is None or port == rule_port or (rule_port is None and port in default_ports):
             return True
     return False
 
@@ -71,7 +90,7 @@ class EgressProxy:
         """
         if not is_allowed(host, self.allow):
             return False, "host not in allowlist", []
-        if port not in self.ports:
+        if not is_allowed(host, self.allow, port, self.ports):
             return False, f"port {port} not allowed", []
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(

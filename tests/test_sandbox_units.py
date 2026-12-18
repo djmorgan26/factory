@@ -28,6 +28,21 @@ def test_allowlist_matching(host, rules, expected):
     assert is_allowed(host, rules) is expected
 
 
+@pytest.mark.parametrize(
+    ("host", "port", "rules", "expected"),
+    [
+        ("pypi.org", 443, ["pypi.org"], True),
+        ("pypi.org", 8080, ["pypi.org"], False),
+        ("host.docker.internal", 4000, ["host.docker.internal:4000"], True),
+        ("host.docker.internal", 443, ["host.docker.internal:4000"], False),
+        ("api.example.com", 8443, ["*.example.com:8443"], True),
+        ("other.org", 4000, ["host.docker.internal:4000"], False),
+    ],
+)
+def test_allowlist_ports(host, port, rules, expected):
+    assert is_allowed(host, rules, port) is expected
+
+
 async def _upstream(seen: list[bytes]) -> asyncio.Server:
     """A server that records the first line it gets and answers 'pong'."""
 
