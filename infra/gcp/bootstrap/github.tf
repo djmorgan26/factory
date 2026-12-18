@@ -27,10 +27,8 @@ resource "github_repository" "factory" {
   }
 }
 
-# Private vulnerability reporting (see SECURITY.md) has no resource in the GitHub
-# provider as of 6.13, so it is turned on outside Terraform:
-#   gh api -X PUT repos/<owner>/<repo>/private-vulnerability-reporting
-# Replace this note with a resource once the provider supports it.
+# Private vulnerability reporting (SECURITY.md relies on it) has no resource or
+# attribute in the GitHub provider as of 6.13. Manage it here once one exists.
 resource "github_repository_vulnerability_alerts" "factory" {
   repository = github_repository.factory.name
   enabled    = true
