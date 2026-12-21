@@ -1,0 +1,46 @@
+name: ci-macos
+
+# The same checks as ci.yml, on macOS only. They live here so that GitHub's macOS
+# capacity shortages (a job cancelled because no runner picked it up) show up as a
+# macOS-only result instead of failing the main ci run. Pull requests skip macOS
+# because the runners are scarce. Keep the steps in sync with ci.yml.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Doctor
+        run: uv run factory doctor
+
+      - name: Factory checks (lint, format, tests)
+        run: uv run factory check --verbose
+
+      - name: Contracts match the models
+        run: uv run factory contracts export --check
+
+      - name: Practice tasks fail as shipped and pass with their fix
+        run: uv run factory task verify --all --root examples/practice-app
