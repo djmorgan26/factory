@@ -18,14 +18,13 @@ concurrency:
 jobs:
   checks:
     name: checks (${{ matrix.os }})
-    # macOS runners are scarce, so pull requests run on Linux and Windows only.
-    # Pushes to main, the nightly run and manual runs add macOS.
+    # macOS runs in its own workflow (ci-macos.yml). GitHub's hosted macOS runners
+    # are often short on capacity, and a job that never gets a runner is cancelled,
+    # which turned this whole run red even when the code was fine.
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request'
-          && '["ubuntu-latest", "windows-latest"]'
-          || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
