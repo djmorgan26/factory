@@ -19,6 +19,9 @@ One file per decision that is hard to reverse. Each record says what would make 
 | [0013](0013-agent-context.md) | AGENTS.md for always-on rules, APM for everything else | Accepted |
 | [0014](0014-sandbox.md) | Sandboxes: a copied workspace behind an allowlist proxy | Accepted |
 | [0015](0015-infrastructure-and-secrets.md) | Infrastructure as code, applied by CI, on Google Cloud free tiers | Accepted |
+| [0016](0016-agent-harnesses.md) | Agent harnesses are swappable, and an eval picks between them | Accepted |
+| [0017](0017-readiness-tests.md) | Readiness is proven on a throwaway local Kubernetes cluster | Accepted |
+| [0018](0018-tests-and-proof.md) | Tests are tested, and results carry proof | Accepted |
 
 ## Template
 

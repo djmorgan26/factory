@@ -11,6 +11,7 @@ from factory.contracts import CheckReport, CheckResult
 
 WORDS = {"pass": "Passed", "fail": "Failed", "timeout": "Ran out of time"}
 WORDS |= {"error": "Could not be tested"}
+PROVEN = {"pass": "Proven", "fail": "Failed", "untested": "Not tested"}
 
 
 def save(report: CheckReport, folder: Path) -> None:
@@ -88,6 +89,11 @@ def markdown(report: CheckReport) -> str:
             before = f" (was {r.baseline[name]:,g})" if name in r.baseline else ""
             numbers.append(f"{name.replace('_', ' ')} {value:,g}{before}")
         lines.append(f"| {_cell(title(r))} | {WORDS[r.status]} | {_cell(', '.join(numbers))} |")
+    if report.requirements:
+        lines += ["", "| Requirement | Result |", "|---|---|"]
+        lines += [
+            f"| {_cell(f'{c.id}: {c.text}')} | {PROVEN[c.status]} |" for c in report.requirements
+        ]
     for r in report.results:
         if r.status != "pass" and r.summary:
             shown = "\n".join(r.summary[:20]).replace("`", "'")  # so it cannot end the block
@@ -112,6 +118,7 @@ header.probe{display:flex;gap:1rem;justify-content:space-between;align-items:bas
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.6rem;margin:.8rem 0}
 dt{color:var(--soft);font-size:.85rem}dd{margin:0;font-variant-numeric:tabular-nums;font-size:1.15rem}
 .was{font-size:.85rem}
+table{border-spacing:0;margin:.6rem 0}td{padding:.25rem 1.2rem .25rem 0;vertical-align:top}
 img{max-width:100%;border:1px solid var(--line)}
 pre{background:var(--panel);padding:.8rem;overflow-x:auto;font-size:.85rem;white-space:pre-wrap}
 """
@@ -129,6 +136,13 @@ def html(report: CheckReport) -> str:
         f'<p class="soft">{report.started_at:%Y-%m-%d %H:%M} UTC, {report.duration_s:.0f} s, on a '
         "local cluster. This shows how the app behaves, not what production will reach.</p>",
     ]
+    if report.requirements:
+        rows = (
+            f"<tr><td>{escape(c.id)}: {escape(c.text)}</td>"
+            f'<td class="{c.status}">{PROVEN[c.status]}</td></tr>'
+            for c in report.requirements
+        )
+        parts += ["<section><h2>Requirements</h2>", f"<table>{''.join(rows)}</table></section>"]
     for r in report.results:
         parts += [
             f'<section><header class="probe"><h2>{escape(r.name)}</h2>',

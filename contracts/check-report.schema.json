@@ -126,6 +126,46 @@
       ],
       "title": "Criterion",
       "type": "object"
+    },
+    "CriterionResult": {
+      "additionalProperties": false,
+      "description": "Whether a criterion is proven, from the tests tagged with its ID.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "status": {
+          "description": "untested: no test tagged with it passed or failed",
+          "enum": [
+            "pass",
+            "fail",
+            "untested"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tests": {
+          "description": "Test IDs tagged with this criterion",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tests",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "status",
+        "tests"
+      ],
+      "title": "CriterionResult",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -163,6 +203,14 @@
         "$ref": "#/$defs/CheckResult"
       },
       "title": "Results",
+      "type": "array"
+    },
+    "requirements": {
+      "description": "Every requirement the project lists, tested or not",
+      "items": {
+        "$ref": "#/$defs/CriterionResult"
+      },
+      "title": "Requirements",
       "type": "array"
     }
   },

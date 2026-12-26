@@ -28,6 +28,7 @@ dev = [
     "factory[deepagents,gcp]",
     "hypothesis>=6.100",
     "pytest>=8.3",
+    "pytest-xdist>=3.8",
     "pyyaml>=6",
     "ruff>=0.8",
 ]

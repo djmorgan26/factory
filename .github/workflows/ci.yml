@@ -56,6 +56,9 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # lets the job sign as itself; there is no key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +67,21 @@ jobs:
       - uses: ./
         with:
           root: examples/practice-app
+          sign: "true"
           report-name: readiness-practice-app
+
+      - name: The signed evidence holds, and an edited copy does not
+        working-directory: examples/practice-app
+        run: |
+          verify() { uv run --project ../.. factory readiness verify "$@" --repository "$GITHUB_REPOSITORY"; }
+          verify
+          cp -r .factory/readiness "$RUNNER_TEMP/edited"
+          evidence=$(find "$RUNNER_TEMP/edited" -name evidence.intoto.json)
+          sed -i 's/"run_id": "2/"run_id": "3/' "$evidence"
+          if verify "$(dirname "$evidence")"; then echo "an edited file passed"; exit 1; fi
+          if uv run --project ../.. factory readiness verify --repository someone/else; then
+            echo "another repository's name passed"; exit 1
+          fi
 
   readiness:
     name: readiness (${{ matrix.part.name }})
@@ -79,6 +96,8 @@ jobs:
             run: uv run pytest -q tests/test_readiness_cluster.py tests/test_readiness_image.py
           - name: sign-in
             run: uv run pytest -q tests/test_readiness_orders.py -k "not depend and not breaking and not climb and not long_run"
+          - name: tests that notice nothing
+            run: uv run pytest -q tests/test_sabotage.py
           - name: breaking point and leaks
             run: uv run pytest -q tests/test_readiness_orders.py -k "breaking or climb or long_run"
           - name: broken dependencies

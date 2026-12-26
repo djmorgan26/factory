@@ -1,9 +1,8 @@
 """The evidence manifest: an in-toto Statement v1 about a run's diff and changed files.
 
 Statement fields follow https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md.
-It is written unsigned for now and says so (`predicate.signature`). Signing
-(Sigstore) will wrap the bytes from `encode(statement)` in an envelope, so
-nothing here changes when it arrives.
+A signature, when there is one, covers the bytes from `encode(statement)` and stands in a
+file beside it (see factory/readiness/evidence.py).
 """
 
 from __future__ import annotations
@@ -136,7 +135,7 @@ def pr_body(statement: EvidenceStatement) -> str:
         "## Evidence",
         "",
         f"- Manifest: in-toto Statement v1, predicate `{statement.predicateType}`, {p.signature}"
-        " (digests only; signing comes later).",
+        " (digests only).",
         f"- Run record: `{p.run_record.uri}` sha256 `{p.run_record.digest['sha256']}`",
         f"- Trace: `{p.trace_id}`" if p.trace_id else "- Trace: none recorded",
         f"- Versions: {', '.join(versions)}",

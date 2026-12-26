@@ -68,6 +68,22 @@
         "duration_s": {
           "title": "Duration S",
           "type": "number"
+        },
+        "limits": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "What it was held to",
+          "title": "Limits",
+          "type": "object"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "What it measured",
+          "title": "Metrics",
+          "type": "object"
         }
       },
       "required": [
@@ -236,14 +252,34 @@
           "title": "Approvals",
           "type": "array"
         },
+        "tools": {
+          "description": "Images that did the testing, by digest",
+          "items": {
+            "$ref": "#/$defs/ResourceDescriptor"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResourceDescriptor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The commit tested"
+        },
         "run_record": {
           "$ref": "#/$defs/ResourceDescriptor",
-          "description": "run.json, by path and sha256"
+          "description": "The full record, by path and sha256"
         },
         "signature": {
           "const": "unsigned",
           "default": "unsigned",
-          "description": "Signing (Sigstore) comes later; until then only digests are checked",
+          "description": "This file cannot hold its own signature. If it was signed, that stands beside it in a .sigstore.json file",
           "title": "Signature",
           "type": "string"
         }

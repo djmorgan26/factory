@@ -8,7 +8,7 @@ RUN { command -v git > /dev/null \
    || { apt-get update \
      && apt-get install -y --no-install-recommends git \
      && rm -rf /var/lib/apt/lists/*; }; } \
- && useradd --create-home --uid 1000 agent \
+ && useradd --create-home --non-unique --uid 1000 agent \
  && mkdir /work && chown agent:agent /work
 
 # Python comes from the image, packages from allowlisted indexes only.

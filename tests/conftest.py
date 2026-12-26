@@ -24,7 +24,7 @@ def pytest_collection_modifyitems(config, items):
         "gcp": (gcp_ready, "Google Application Default Credentials are not available"),
         "cluster": (
             lambda: os.environ.get("FACTORY_CLUSTER_TESTS") == "1" and docker_ready(),
-            "starts a Kubernetes cluster; set FACTORY_CLUSTER_TESTS=1 to run",
+            "slow: starts clusters or fetches tools; set FACTORY_CLUSTER_TESTS=1 to run",
         ),
         "stack": (
             lambda: os.environ.get("FACTORY_STACK_TESTS") == "1",

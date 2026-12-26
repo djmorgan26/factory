@@ -269,7 +269,7 @@ def open_docker_sandbox(
                 *(arg for name_ in secret_env for arg in ("--env", name_)),
                 *ca_env,
                 ensure_image(spec),
-                "python",
+                "python3",
                 "/opt/factory/egress_proxy.py",
                 "--port",
                 str(PROXY_PORT),
