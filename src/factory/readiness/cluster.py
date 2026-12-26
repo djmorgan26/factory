@@ -26,7 +26,6 @@ log = logging.getLogger(__name__)
 
 LABEL = "factory.cluster"
 UNUSED = ("traefik", "servicelb", "metrics-server", "gateway-api-crd")
-SYSTEM_IMAGES_PATH = "var/lib/rancher/k3s/agent/images/system.tar"
 REGISTRIES_PATH = "etc/rancher/k3s/registries.yaml"
 # Every registry leads nowhere, so an image nobody listed fails instead of being fetched.
 NO_PULLS = b"""mirrors:
@@ -138,6 +137,16 @@ class K3sCluster:
             detail = done.stderr.decode("utf-8", "replace").strip()
             raise ClusterError(f"could not copy {image} into the cluster: {detail[-1500:]}")
 
+    def load_system_images(self, spec: ReadinessSpec) -> None:
+        """Straight after the start, so they are there when the cluster first asks for them."""
+        deadline = time.monotonic() + spec.start_timeout_s
+        while docker(["exec", self.name, "ctr", "version"], check=False).returncode != 0:
+            if time.monotonic() > deadline:
+                return  # wait_ready says what is wrong, with the logs
+            time.sleep(0.3)
+        for image in spec.system_images:
+            self.load_image(image)
+
     def wait_ready(self, timeout_s: float) -> None:
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
@@ -189,8 +198,7 @@ def _start(name: str, spec: ReadinessSpec) -> None:
     version = docker(["info", "--format", "{{.CgroupVersion}}"]).stdout.strip()
     for image in [spec.cluster_image, *spec.system_images]:
         fetch(image, spec.mirrors)
-    system = docker(["save", *spec.system_images], timeout=300).stdout
-    files = {CONTAINERD_PATH: CONTAINERD, REGISTRIES_PATH: NO_PULLS, SYSTEM_IMAGES_PATH: system}
+    files = {CONTAINERD_PATH: CONTAINERD, REGISTRIES_PATH: NO_PULLS}
     docker(
         [
             *("create", "--name", name, "--label", f"{LABEL}=1", "--privileged"),
@@ -222,6 +230,7 @@ def open_cluster(spec: ReadinessSpec, keep_as: str | None = None) -> Iterator[K3
             docker(["rm", "--force", "--volumes", name], check=False)
             log.info("starting a local Kubernetes cluster")
             _start(name, spec)
+            cluster.load_system_images(spec)
         cluster.wait_ready(spec.start_timeout_s)
         yield cluster
     finally:
