@@ -142,6 +142,7 @@ class K3sCluster:
             raise ClusterError(f"could not copy {image} into the cluster: {problem}")
         names = ["/".join(full_name(name)) for name in (copy, image)]
         docker(["exec", self.name, *CTR, "images", "tag", "--force", *names])
+        docker(["exec", self.name, *CTR, "images", "rm", names[0]])
 
     def _import(self, image: str) -> str | None:
         """Returns what went wrong, or None."""
