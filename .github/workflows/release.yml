@@ -1,7 +1,7 @@
 name: release
 
 # Set the version in src/factory/__init__.py, merge, then start this by hand on main or push
-# the tag. It builds once, tries that build on three systems, signs it and publishes it.
+# the tag. It builds once, tries that build on two systems, signs it and publishes it.
 on:
   push:
     tags: ["v*"]
@@ -51,9 +51,9 @@ jobs:
     needs: build
     strategy:
       matrix:
-        # GitHub often has no arm64 macOS runner free, which twice stopped a release. The
-        # package is plain Python; the last job covers arm64.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # Not macOS: GitHub often has no runner free, and three times that stopped a release.
+        # CI tests macOS on every push to main, and the last job here runs the release on it.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
