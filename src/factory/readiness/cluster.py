@@ -20,6 +20,7 @@ from contextlib import contextmanager
 
 from factory.config import ReadinessSpec
 from factory.sandbox.docker import docker_ready
+from factory.secrets import redact
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ class K3sCluster:
             check=False,
         )
         output = proc.stdout + (proc.stderr if proc.returncode else b"")
-        return proc.returncode, output.decode("utf-8", "replace")
+        return proc.returncode, redact(output.decode("utf-8", "replace"))
 
     def must(self, args: Sequence[str], **options) -> str:
         code, output = self.kubectl(args, **options)
@@ -144,7 +145,8 @@ class K3sCluster:
             if code == 0 and " Ready " in output:
                 # The default account comes a moment later, and pods need it.
                 if self.kubectl(["get", "serviceaccount", "default"])[0] == 0:
-                    return self._check_cpu_limits(output.split()[0])
+                    self._check_cpu_limits(output.split()[0])
+                    return self._wait_for_names(deadline)
             state = docker(["inspect", "-f", "{{.State.Running}}", self.name], check=False)
             if state.stdout.strip() != b"true":
                 break
@@ -152,6 +154,19 @@ class K3sCluster:
         logs = docker(["logs", "--tail", "15", self.name], check=False)
         tail = (logs.stdout + logs.stderr).decode("utf-8", "replace")
         raise ClusterError(f"the cluster was not ready after {timeout_s:.0f}s:\n{tail}")
+
+    def _wait_for_names(self, deadline: float) -> None:
+        """Without the cluster's own DNS, no pod finds another by name."""
+        dns = ["-n", "kube-system", "rollout", "status", "deployment/coredns", "--timeout=5s"]
+        while time.monotonic() < deadline:
+            code, output = self.kubectl(dns)
+            if code == 0:
+                return
+            time.sleep(1)
+        about = ["-n", "kube-system", "describe", "pods", "-l", "k8s-app=kube-dns"]
+        logs = ["-n", "kube-system", "logs", "deployment/coredns", "--tail=20"]
+        found = [output, self.kubectl(about)[1][-2500:], self.kubectl(logs)[1]]
+        raise ClusterError("the cluster's DNS did not start:\n" + "\n".join(found))
 
     def _check_cpu_limits(self, node: str) -> None:
         """A cluster that ignores CPU limits would make every scale result meaningless."""
