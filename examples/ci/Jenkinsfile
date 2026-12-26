@@ -1,0 +1,19 @@
+// Readiness tests, with the result on the build page. Needs an agent that has Docker and uv
+// (https://docs.astral.sh/uv), and the JUnit plugin.
+pipeline {
+    agent { label 'docker' }
+    options { timeout(time: 45, unit: 'MINUTES') }
+    stages {
+        stage('Readiness') {
+            steps {
+                sh 'uvx --from git+https://github.com/djmorgan26/factory@v0.1.0 factory readiness run'
+            }
+        }
+    }
+    post {
+        always {
+            junit '.factory/readiness/*/junit.xml'
+            archiveArtifacts artifacts: '.factory/readiness/**', allowEmptyArchive: true
+        }
+    }
+}

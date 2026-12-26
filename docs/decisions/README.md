@@ -23,6 +23,7 @@ One file per decision that is hard to reverse. Each record says what would make 
 | [0017](0017-readiness-tests.md) | Readiness is proven on a throwaway local Kubernetes cluster | Accepted |
 | [0018](0018-tests-and-proof.md) | Tests are tested, and results carry proof | Accepted |
 | [0019](0019-more-than-http.md) | Browser, queue, gRPC and WebSocket probes | Accepted |
+| [0020](0020-shared-clusters.md) | Without a privileged container: a cluster the team already has | Accepted |
 
 ## Template
 

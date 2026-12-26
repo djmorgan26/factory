@@ -1,0 +1,34 @@
+# A page, a queue, gRPC and WebSocket. The cluster tests run it as is and with each BUG.
+
+[project]
+name = "desk"
+
+[readiness]
+manifests = "deploy"
+app = "desk"
+url = "http://desk:8000"
+
+[[readiness.probes]]
+use = "browser-journeys"
+tests = "journeys"
+
+[[readiness.probes]]
+use = "accessible-pages"
+
+[[readiness.probes]]
+use = "accessible-pages"
+name = "pages-while-restarting"
+env = { AT_LEAST_S = "12" }
+faults = [{ at_s = 4, kubectl = ["rollout", "restart", "deployment/worker"] }]
+
+[[readiness.probes]]
+use = "no-lost-work"
+env = { WORKER = "worker" }
+
+[[readiness.probes]]
+use = "grpc-load"
+env = { TARGET_URL = "http://grpcbin:9000", GRPC_METHOD = "hello.HelloService/SayHello", BODY = '{"greeting": "desk"}', DURATION = "5s" }
+
+[[readiness.probes]]
+use = "websocket-load"
+env = { TARGET_URL = "http://echo:8080", MESSAGE = "hello", EXPECT_TEXT = "hello", DURATION = "5s" }

@@ -1,0 +1,20 @@
+# Readiness tests on every pipeline, with the result in the merge request.
+# The runner must allow privileged containers (Docker-in-Docker). If yours does not, name a
+# cluster your team already has under [readiness.existing] in factory.toml.
+readiness:
+  image: astral/uv:0.13.16-python3.13-alpine
+  services:
+    - docker:28-dind
+  variables:
+    DOCKER_TLS_CERTDIR: /certs
+  timeout: 45 minutes
+  before_script:
+    - apk add --no-cache docker-cli docker-cli-buildx git
+  script:
+    - uvx --from git+https://github.com/djmorgan26/factory@v0.1.0 factory readiness run
+  artifacts:
+    when: always
+    paths:
+      - .factory/readiness/
+    reports:
+      junit: .factory/readiness/*/junit.xml

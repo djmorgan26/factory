@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import difflib
 import tomllib
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from factory.contracts import Criterion
+
+if TYPE_CHECKING:
+    from pydantic_core import ErrorDetails
 
 CONFIG_FILE = "factory.toml"
 MAX_SECRET_DAYS = 365  # Owner's rule (decision 0015): no secret value lives longer than this.
@@ -413,6 +417,18 @@ def probe_catalog() -> dict[str, dict]:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+class ExistingSpec(_Spec):
+    """A cluster the team already has, for places that forbid privileged containers."""
+
+    context: str = Field(min_length=1, description="Its name in kubeconfig; there is no default")
+    registry: str | None = Field(
+        default=None,
+        description="Where images are pushed so the cluster can pull them. Without it, every "
+        "image must already have a name the cluster can pull",
+    )
+    kubectl: list[str] = Field(default=["kubectl"], min_length=1)
+
+
 class ReadinessSpec(_Spec):
     """Load, scale, chaos, property and security tests on a throwaway local cluster.
 
@@ -451,6 +467,9 @@ class ReadinessSpec(_Spec):
     url: str | None = Field(default=None, description="The app's URL inside the cluster")
     app_start_timeout_s: int = Field(default=180, gt=0)
     files: str | None = Field(default=None, description="Folder mounted into probes at /probes")
+    existing: ExistingSpec | None = Field(
+        default=None, description="None starts a throwaway cluster on this machine"
+    )
     provider: Literal["k3s"] = "k3s"
     cluster_image: str = "rancher/k3s:v1.37.4-k3s1"
     system_images: list[str] = Field(
@@ -602,6 +621,14 @@ class ProjectConfig(_Spec):
         return self
 
 
+def _explain(err: ErrorDetails) -> str:
+    if err["type"] != "extra_forbidden":
+        return err["msg"]
+    known = {name for kind in _Spec.__subclasses__() for name in kind.model_fields}
+    close = difflib.get_close_matches(str(err["loc"][-1]), known, n=1)
+    return "no such setting" + (f"; did you mean `{close[0]}`?" if close else "")
+
+
 def load_config(root: Path) -> ProjectConfig:
     path = root / CONFIG_FILE
     if not path.is_file():
@@ -616,5 +643,5 @@ def load_config(root: Path) -> ProjectConfig:
         lines = [f"{path} is invalid:"]
         for err in exc.errors():
             where = ".".join(str(p) for p in err["loc"]) or "(top level)"
-            lines.append(f"  {where}: {err['msg']}")
+            lines.append(f"  {where}: {_explain(err)}")
         raise ConfigError("\n".join(lines)) from None

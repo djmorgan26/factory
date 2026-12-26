@@ -1,0 +1,76 @@
+# Checks and tasks for the practice app. From the repo root:
+#   uv run factory check examples/practice-app
+#   uv run factory task verify --all --root examples/practice-app
+
+[project]
+name = "practice-app"
+
+[[checks]]
+name = "lint"
+kind = "ruff"
+run = ["uv", "run", "--quiet", "--frozen", "ruff", "check", "--output-format", "concise", "."]
+
+[[checks]]
+name = "test"
+kind = "pytest"
+run = ["uv", "run", "--quiet", "--frozen", "pytest", "-q", "-p", "no:cacheprovider"]
+
+[sandbox]
+# uv fetches the app's dev tools from PyPI; nothing else is reachable.
+allow_hosts = ["pypi.org", "files.pythonhosted.org"]
+
+[tasks]
+dir = "tasks"
+hidden_tests_into = "tests/hidden"
+
+[workers]
+# Tasks that run at once, each in its own sandbox.
+max_parallel = 3
+
+[loop]
+# A worker may not weaken what it is measured by.
+protected = ["factory.toml", "deploy/*", "Dockerfile"]
+
+# Readiness: the running app on a local Kubernetes cluster, for free. From the repo root:
+#   uv run factory readiness run --root examples/practice-app
+[readiness]
+app = "shop"
+url = "http://shop:8000"
+manifests = "deploy"
+
+[[readiness.probes]]
+use = "odd-input"
+proves = [{ id = "API-1", text = "No request, valid or not, gets an answer the schema does not allow" }]
+
+[[readiness.probes]]
+use = "steady-load"
+proves = [{ id = "LOAD-1", text = "At 40 orders a second, 95% answer within 500 ms and at most 0.1% fail" }]
+env = { RATE = "40", REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+
+[[readiness.probes]]
+use = "sudden-spike"
+proves = [{ id = "LOAD-2", text = "A jump from 20 to 100 orders a second fails at most 1%" }]
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+
+[[readiness.probes]]
+use = "more-replicas"
+proves = [{ id = "SCALE-1", text = "2 and 4 replicas each reach at least 70% of perfect growth" }]
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+
+[[readiness.probes]]
+use = "lost-replicas"
+proves = [{ id = "UP-1", text = "Callers see at most 1% failures while replicas restart and one is taken away" }]
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+
+[[readiness.probes]]
+use = "api-attack-scan"
+proves = [{ id = "SEC-1", text = "The scan finds nothing at warning level or above" }]
+
+[[readiness.probes]]
+use = "image-contents"
+proves = [{ id = "SEC-2", text = "The image holds no secret and no serious vulnerability that has a fix" }]
+
+[[readiness.probes]]
+use = "breaking-point"
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+climb = { start = 100, most = 800, plan_for = 2000 }

@@ -128,14 +128,37 @@ def image_size(image: str) -> int | None:
     return int(found.stdout) if found.returncode == 0 else None
 
 
-class K3sCluster:
+class Cluster:
+    """What a run needs from a cluster, wherever that is."""
+
+    namespace = "factory-readiness"
+    pull_policy = "Never"  # copied in already; nothing is fetched
+    shared = False  # True when it holds other people's work too
+
+    def kubectl(
+        self, args: Sequence[str], *, stdin: str | None = None, timeout: float = 60
+    ) -> tuple[int, str]:
+        """Exit code and output. kubectl's own errors are results, not exceptions."""
+        raise NotImplementedError
+
+    def load_image(self, image: str) -> str:
+        """Make an image available to pods. Returns the name they know it by."""
+        raise NotImplementedError
+
+    def must(self, args: Sequence[str], **options) -> str:
+        code, output = self.kubectl(args, **options)
+        if code != 0:
+            raise ClusterError(f"kubectl {' '.join(args[:3])} failed: {output.strip()[-1500:]}")
+        return output
+
+
+class K3sCluster(Cluster):
     def __init__(self, name: str, mirrors: dict[str, str] | None = None) -> None:
         self.name, self.mirrors = name, mirrors or {}
 
     def kubectl(
         self, args: Sequence[str], *, stdin: str | None = None, timeout: float = 60
     ) -> tuple[int, str]:
-        """Exit code and output. kubectl's own errors are results, not exceptions."""
         proc = docker(
             ["exec", *(["-i"] if stdin is not None else []), self.name, "kubectl", *args],
             stdin=stdin.encode() if stdin is not None else None,
@@ -145,19 +168,13 @@ class K3sCluster:
         output = proc.stdout + (proc.stderr if proc.returncode else b"")
         return proc.returncode, redact(output.decode("utf-8", "replace"))
 
-    def must(self, args: Sequence[str], **options) -> str:
-        code, output = self.kubectl(args, **options)
-        if code != 0:
-            raise ClusterError(f"kubectl {' '.join(args[:3])} failed: {output.strip()[-1500:]}")
-        return output
-
-    def apply(self, *objects: dict) -> None:
-        body = {"apiVersion": "v1", "kind": "List", "items": list(objects)}
-        self.must(["apply", "-f", "-"], stdin=json.dumps(body))
-
-    def load_image(self, image: str) -> None:
+    def load_image(self, image: str) -> str:
         """Copy an image from the local Docker, pulling it first if Docker lacks it."""
         fetch(image, self.mirrors)
+        self._copy(image)
+        return image
+
+    def _copy(self, image: str) -> None:
         known = docker(["exec", self.name, "crictl", "inspecti", image], check=False)
         if known.returncode == 0:
             return
