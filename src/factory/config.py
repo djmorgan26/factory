@@ -187,7 +187,17 @@ class ReviewSpec(_Spec):
     max_diff_chars: int = Field(default=60_000, gt=0)
 
 
-Sabotage = Literal["errors", "slow", "drops", "bottleneck", "unprotected", "shared", "planted-key"]
+Sabotage = Literal[
+    "errors",
+    "slow",
+    "drops",
+    "bottleneck",
+    "unprotected",
+    "shared",
+    "inaccessible",
+    "hollow",
+    "planted-key",
+]
 
 
 class FaultSpec(_Spec):
@@ -280,6 +290,16 @@ class ProbeSpec(_Spec):
     name: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
     kind: Literal["property", "load", "scale", "chaos", "security", "image", "generic"] = "generic"
     image: str | None = Field(default=None, description="None: the project's own image")
+    build: Literal["browser"] | None = Field(
+        default=None, description="Add what this sort of probe needs on top of its image first"
+    )
+    build_args: dict[str, str] = Field(default_factory=dict, description="Versions, for build")
+    tests: str | None = Field(
+        default=None, description="Folder of your own Playwright tests, for a browser probe"
+    )
+    speaks: Literal["http", "tcp"] = Field(
+        default="http", description="tcp: `--sabotage` breaks connections, not HTTP answers"
+    )
     command: list[str] = Field(default_factory=list, description="Replaces the entrypoint")
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
@@ -327,7 +347,7 @@ class ProbeSpec(_Spec):
         default_factory=dict,
         description="With `--against`, by metric: how much worse than before is a failure",
     )
-    needs: list[Literal["user", "other_user", "dependency"]] = Field(
+    needs: list[Literal["user", "other_user", "dependency", "tests"]] = Field(
         default_factory=list, description="Settings this probe means nothing without"
     )
 
@@ -342,7 +362,7 @@ class ProbeSpec(_Spec):
         base = {k: v for k, v in catalog[data["use"]].items() if k != "question"}
         both = {
             k: {**base.get(k, {}), **data[k]} if isinstance(data.get(k), dict) else base.get(k)
-            for k in ("env", "climb")  # change one setting and keep the others
+            for k in ("env", "climb", "build_args")  # change one setting and keep the others
         }
         kept = {k: v for k, v in both.items() if v is not None}
         return {"name": data["use"], **base, **data, **kept}
@@ -359,6 +379,18 @@ class ProbeSpec(_Spec):
             raise ValueError("a chaos probe needs at least one fault")
         if self.climb and self.kind != "load":
             raise ValueError("only a load probe can climb")
+        if self.tests and self.build != "browser":
+            raise ValueError("tests are for a browser probe, such as browser-journeys")
+        if self.speaks == "tcp" and self.sabotage in (
+            "unprotected",
+            "shared",
+            "inaccessible",
+            "hollow",
+        ):
+            raise ValueError(
+                f"{self.sabotage} is about HTTP; on a plain connection `sabotage` can be "
+                "errors, slow, drops or bottleneck"
+            )
         if self.accept and self.kind != "image":
             raise ValueError("only an image probe has findings to accept")
         if self.kind == "image" and not self.image:

@@ -11,9 +11,11 @@ import json
 import logging
 import math
 import re
+import shutil
+import tempfile
 import time
-from base64 import b64encode
-from collections.abc import Iterator, Sequence
+from base64 import b64decode, b64encode
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +23,14 @@ from urllib.parse import urlsplit
 
 from factory.checks.runner import OUTPUT_LIMIT
 from factory.checks.summarize import summarize
-from factory.config import ClimbSpec, ConfigError, ProbeSpec, ProjectConfig, ReadinessSpec
+from factory.config import (
+    ClimbSpec,
+    ConfigError,
+    ProbeSpec,
+    ProjectConfig,
+    ReadinessSpec,
+    SandboxSpec,
+)
 from factory.contracts import CheckReport, CheckResult
 from factory.evidence.recorder import new_run_id
 from factory.readiness import evidence, image_scan
@@ -29,6 +38,7 @@ from factory.readiness import report as reports
 from factory.readiness.cluster import ClusterError, K3sCluster, docker, fetch, open_cluster
 from factory.readiness.compare import compare, load_baseline
 from factory.readiness.growth import Reading, judge_growth
+from factory.sandbox.docker import ca_bundle
 from factory.secrets import open_store, redaction
 
 log = logging.getLogger(__name__)
@@ -46,6 +56,10 @@ READ_EVERY_S = 5  # Kubernetes itself measures every 10 to 15 seconds
 MOST_FINDINGS = 25
 SETTLE_S = 2  # a service's address list follows a rollout a moment later
 IMAGE_LINE = re.compile(r"""^[\s-]*"?image"?:\s*["']?([^\s"'#,}]+)""", re.MULTILINE)
+NEVER_STARTS = re.compile(r"ErrImageNeverPull|InvalidImageName")
+FILE_MARK = "factory-file "
+FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
+BROWSER_DIR = Path(__file__).with_name("browser")
 METRICS = re.compile(r"factory-metrics (\{.*?\})")
 # How to break the app for each kind of probe, and how a person would describe it.
 SABOTAGE = {
@@ -66,6 +80,8 @@ SABOTAGE_WORDS = {
     "drops": "a quarter of connections cut off",
     "unprotected": "protective headers removed and an old server version shown",
     "planted-key": "a private key left inside the image",
+    "inaccessible": "a button and a picture without words added to every page",
+    "hollow": "pages load, but everything they send or ask for fails",
     "shared": "one caller's answer given to everyone else",
 }
 
@@ -118,6 +134,8 @@ def run_readiness(
             outcomes[probe.name] = scan_image(spec, probe, image, sabotage)
         in_cluster = [p for p in probes if p.kind != "image"]
         if in_cluster:
+            built = with_browsers(root, spec, in_cluster)
+            in_cluster = [built.get(p.name, p) for p in in_cluster]
             outcomes |= run_in_cluster(root, config, in_cluster, image, keep, sabotage, secrets)
         app = evidence.image_descriptor(image)
         used = [p.image for p in probes if p.image]
@@ -232,6 +250,48 @@ def build_image(root: Path, project: str, spec: ReadinessSpec) -> str:
     return tag
 
 
+def with_browsers(
+    root: Path, spec: ReadinessSpec, probes: Sequence[ProbeSpec]
+) -> dict[str, ProbeSpec]:
+    """Browser probes by name, on one shared image: these are large, and each one that differs
+    has to be copied into the cluster. It holds the test tools and every project test folder."""
+    ready: dict[str, ProbeSpec] = {}
+    skipped = shutil.ignore_patterns(*SandboxSpec().exclude, "test-results")
+    kinds: dict[tuple, list[ProbeSpec]] = {}
+    for probe in probes:
+        if probe.build:
+            kinds.setdefault((probe.image, *sorted(probe.build_args.items())), []).append(probe)
+    for (base, *versions), group in kinds.items():
+        fetch(base, spec.mirrors)
+        log.info("building the image for %s", ", ".join(p.name for p in group))
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copytree(BROWSER_DIR, folder, dirs_exist_ok=True)
+            (Path(folder) / "tests").mkdir()
+            for probe in (p for p in group if p.tests):
+                if not (root / probe.tests).is_dir():
+                    raise ConfigError(f"probe {probe.name}: there is no folder {probe.tests}")
+                shutil.copytree(
+                    root / probe.tests, Path(folder) / "tests" / probe.name, ignore=skipped
+                )
+            image = docker_build(folder, "browser", dict([("BASE_IMAGE", base), *versions]))
+        for probe in group:
+            env = {**probe.env, "TESTS": f"/probe/tests/{probe.name}"}
+            ready[probe.name] = probe.model_copy(update={"image": image, "env": env})
+    return ready
+
+
+def docker_build(folder: str, name: str, given: Mapping[str, str]) -> str:
+    """Build an image and return its name. Its tag is its content."""
+    args = [arg for k, v in given.items() for arg in ("--build-arg", f"{k}={v}")]
+    if ca := ca_bundle():
+        args += ["--secret", f"id=ca,src={ca}"]
+    built = docker(["build", "--quiet", *args, folder], timeout=900)
+    image_id = built.stdout.decode().strip()
+    tag = f"factory-{name}:{image_id.removeprefix('sha256:')[:12]}"
+    docker(["tag", image_id, tag])
+    return tag
+
+
 class Run:
     """One app on one cluster, and the probes that face it."""
 
@@ -306,11 +366,17 @@ class Run:
             raise ClusterError(f"{workload} did not start: {problem}")
 
     def rollout(self, workload: str) -> str | None:
-        limit = self.spec.app_start_timeout_s
-        wait = ["rollout", "status", workload, f"--timeout={limit}s"]
-        code, output = self.kubectl(*wait, timeout=limit + 30)
-        if code == 0:
-            return None
+        deadline = time.monotonic() + self.spec.app_start_timeout_s
+        output = ""
+        while (left := deadline - time.monotonic()) > 0:
+            wait = min(10, math.ceil(left))
+            code, output = self.kubectl("rollout", "status", workload, f"--timeout={wait}s")
+            if code == 0:
+                return None
+            hopeless = NEVER_STARTS.search(self.kubectl("get", "pods")[1])
+            if hopeless:
+                output = f"{hopeless[0]}: an image is missing or misnamed"
+                break
         pods = self.kubectl("get", "pods")[1]
         logs = self.kubectl("logs", workload, "--tail=10")[1]
         return f"{output.strip()}\n{pods}\n{logs}"
@@ -329,8 +395,10 @@ class Run:
                 if problem:
                     raise ClusterError(f"the app was not healthy before the probe: {problem}")
             if fault:
-                url = urlsplit(self.spec.target_url)
-                self.stand_in_front(SABOTEUR, url.hostname, url.port or 80, fault)
+                url = urlsplit(probe.env.get("TARGET_URL") or self.spec.target_url)
+                self.stand_in_front(
+                    SABOTEUR, url.hostname, url.port or 80, fault, probe.speaks == "tcp"
+                )
             if probe.dependency:
                 service, _, port = probe.dependency.partition(":")
                 self.stand_in_front(DEPENDENCY_SABOTEUR, service, int(port), "fine", raw=True)
@@ -520,8 +588,9 @@ class Run:
         def finish(status: str, code: int | None, problem: str | None = None) -> Outcome:
             logs = self.kubectl("logs", name, "--tail=-1")[1]
             self.kubectl("delete", "pod", name, "--wait=false", "--grace-period=0")
+            files, logs = read_files(logs)
             output = "\n".join([*notes, logs.strip()])
-            outcome = Outcome(status, code, output, read_metrics(logs), problem)
+            outcome = Outcome(status, code, output, read_metrics(logs), problem, files=files)
             if probe.must_not_grow and status in ("pass", "fail"):
                 found, problems = judge_growth(readings, probe.must_not_grow)
                 if again := self.restarts() - restarts:
@@ -554,7 +623,9 @@ class Run:
                         command = ["exec", DEPENDENCY_SABOTEUR, "--", "sh", "-c", set_fault]
                         words = f"{probe.dependency} is now {fault.dependency}"
                     else:
-                        command = [a.replace("{app}", self.spec.app) for a in fault.kubectl]
+                        command = [
+                            fill(a, {**probe.env, "app": self.spec.app}) for a in fault.kubectl
+                        ]
                         words = f"kubectl {' '.join(command)}"
                     code, output = self.kubectl(*command)
                     notes.append(f"[{now - began:.0f}s] {words}: {output.strip()}")
@@ -809,6 +880,31 @@ def pod_state(text: str) -> dict:
 
 def _statuses(pod: dict) -> list[dict]:
     return pod.get("status", {}).get("containerStatuses") or []
+
+
+def fill(text: str, known: Mapping[str, str]) -> str:
+    """Puts in {app} and {ANY_SETTING}; twice, because a setting may itself say {app}."""
+    for _ in range(2):
+        text = re.sub(r"\{(\w+)\}", lambda m: known.get(m[1], m[0]), text)
+    return text
+
+
+def read_files(output: str) -> tuple[dict[str, bytes], str]:
+    """Files a probe handed over in its log, and the log without them."""
+    files, lines = {}, []
+    for line in output.splitlines():
+        if not line.startswith(FILE_MARK):
+            lines.append(line)
+            continue
+        try:
+            given = json.loads(line.removeprefix(FILE_MARK))
+            name, data = given["name"], b64decode(given["base64"], validate=True)
+            if not FILE_NAME.fullmatch(name):  # it becomes a path on this machine
+                raise ValueError(name)
+            files[name] = data
+        except (ValueError, KeyError, TypeError):
+            lines.append("a file in the log could not be read")
+    return files, "\n".join(lines)
 
 
 def read_metrics(output: str) -> dict[str, float]:

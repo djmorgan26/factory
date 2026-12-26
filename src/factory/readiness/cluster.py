@@ -162,13 +162,24 @@ class K3sCluster:
         if known.returncode == 0:
             return
         log.info("copying %s into the cluster", image)
-        if self._import(image) is None:
-            return
+        # An image pinned by digest is saved without its name, so it goes in under another one.
+        pinned = f"factory-copy:{uuid.uuid4().hex[:12]}" if "@" in image else None
+        if pinned:
+            docker(["tag", image, pinned])
+        try:
+            if self._import(pinned or image) is None:
+                return self._rename(pinned, image) if pinned else None
+        finally:
+            if pinned:
+                docker(["rmi", pinned], check=False)
         with complete_copy(image) as copy:
             problem = self._import(copy)
         if problem:
             raise ClusterError(f"could not copy {image} into the cluster: {problem}")
-        names = ["/".join(full_name(name)) for name in (copy, image)]
+        self._rename(copy, image)
+
+    def _rename(self, old: str, new: str) -> None:
+        names = ["/".join(full_name(name)) for name in (old, new)]
         docker(["exec", self.name, *CTR, "images", "tag", "--force", *names])
         docker(["exec", self.name, *CTR, "images", "rm", names[0]])
 
