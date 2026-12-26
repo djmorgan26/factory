@@ -114,12 +114,12 @@
           "title": "Metrics",
           "type": "object"
         },
-        "criteria": {
-          "description": "IDs of the acceptance criteria this check proves",
+        "proves": {
+          "description": "The requirements this check proves",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/Criterion"
           },
-          "title": "Criteria",
+          "title": "Proves",
           "type": "array"
         }
       },
@@ -134,6 +134,30 @@
         "output"
       ],
       "title": "CheckResult",
+      "type": "object"
+    },
+    "Criterion": {
+      "additionalProperties": false,
+      "description": "One acceptance criterion. Tests reference it by ID, never by issue number.",
+      "properties": {
+        "id": {
+          "examples": [
+            "AUTH-3.2"
+          ],
+          "pattern": "^[A-Z][A-Z0-9]*-\\d+(\\.\\d+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Criterion",
       "type": "object"
     },
     "HandoffNote": {

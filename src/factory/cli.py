@@ -12,9 +12,9 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
-from factory import __version__, evals, render, stack
+from factory import __version__, evals, init, render, stack
 from factory.checks import run_checks
-from factory.config import ConfigError, load_config
+from factory.config import ConfigError, load_config, probe_catalog
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
@@ -133,12 +133,30 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 def cmd_readiness_run(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
-    report = run_readiness(root, load_config(root), only=args.only, keep=args.keep)
+    report, folder = run_readiness(
+        root, load_config(root), only=args.only, keep=args.keep, sabotage=args.sabotage
+    )
     if args.json:
         print(report.model_dump_json(indent=2))
     else:
         print(render.check_report(report, verbose=args.verbose))
+        print(f"report: {folder / 'report.html'}")
     return EXIT_OK if report.status == "pass" else EXIT_FAIL
+
+
+def cmd_readiness_list(args: argparse.Namespace) -> int:
+    print(render.readiness_catalog(probe_catalog()))
+    return EXIT_OK
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    path, found = init.write(Path(args.path), args.image, args.port, args.openapi)
+    print(f"found: {', '.join(found.notes) or 'nothing it knows'}")
+    print(f"wrote {path}")
+    steps = ["factory check"] if found.checks else ["add your test command to [[checks]]"]
+    steps += ["factory readiness run (needs Docker)"] if found.port else []
+    print("\n".join(f"next: {step}" for step in steps))
+    return EXIT_OK
 
 
 def cmd_readiness_prune(args: argparse.Namespace) -> int:
@@ -321,6 +339,17 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--json", action="store_true")
     ev.set_defaults(func=cmd_eval)
 
+    start = sub.add_parser(
+        "init",
+        help="look at a project and write a factory.toml that works for it",
+        description="Never overwrites a file. Example: factory init --image nginx:1.29 --port 80",
+    )
+    start.add_argument("path", nargs="?", default=".", help="project root (default: .)")
+    start.add_argument("--image", metavar="NAME:TAG", help="test this image, not a Dockerfile")
+    start.add_argument("--port", type=int, help="the app's HTTP port")
+    start.add_argument("--openapi", metavar="PATH", help="where the app serves its schema")
+    start.set_defaults(func=cmd_init)
+
     ready = sub.add_parser(
         "readiness", help="load, scale, chaos, property and security tests on local Kubernetes"
     )
@@ -331,9 +360,16 @@ def build_parser() -> argparse.ArgumentParser:
     r_run.add_argument(
         "--keep", action="store_true", help="leave the cluster running and reuse it next time"
     )
+    r_run.add_argument(
+        "--sabotage",
+        action="store_true",
+        help="break the app on purpose; a probe passes only if it notices",
+    )
     r_run.add_argument("--json", action="store_true")
     r_run.add_argument("--verbose", action="store_true", help="show full output")
     r_run.set_defaults(func=cmd_readiness_run)
+    r_list = ready_sub.add_parser("list", help="ready-made probes and the question each answers")
+    r_list.set_defaults(func=cmd_readiness_list)
     r_prune = ready_sub.add_parser("prune", help="remove every local cluster the factory made")
     r_prune.set_defaults(func=cmd_readiness_prune)
 

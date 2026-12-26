@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from factory.contracts import Criterion
+
 CONFIG_FILE = "factory.toml"
 MAX_SECRET_DAYS = 365  # Owner's rule (decision 0015): no secret value lives longer than this.
 
@@ -152,13 +154,6 @@ class ReviewSpec(_Spec):
     max_diff_chars: int = Field(default=60_000, gt=0)
 
 
-class ImageSpec(_Spec):
-    """The app's container image, built from the project."""
-
-    dockerfile: str = "Dockerfile"
-    context: str = "."
-
-
 class FaultSpec(_Spec):
     """Something that goes wrong while a probe runs, at a fixed time so runs repeat."""
 
@@ -169,19 +164,21 @@ class FaultSpec(_Spec):
 class ProbeSpec(_Spec):
     """One readiness test: a container that runs in the cluster and exits 0 if it holds.
 
-    Any tool works. The container gets TARGET_URL and the project's probe files at
-    /probes. A line `factory-metrics {"name": 1.5}` in its output is recorded.
+    `use` starts from a ready-made probe (`factory readiness list`). Otherwise any tool
+    works: the container gets TARGET_URL and the project's own probe files at /probes. A
+    line `factory-metrics {"name": 1.5}` in its output is recorded.
     """
 
+    use: str | None = Field(default=None, description="A ready-made probe to start from")
     name: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
-    kind: Literal["property", "load", "scale", "chaos", "security", "generic"]
-    image: str
+    kind: Literal["property", "load", "scale", "chaos", "security", "generic"] = "generic"
+    image: str | None = Field(default=None, description="None: the project's own image")
     command: list[str] = Field(default_factory=list, description="Replaces the entrypoint")
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     timeout_s: int = Field(default=300, gt=0)
-    criteria: list[str] = Field(
-        default_factory=list, description="IDs of the acceptance criteria it proves"
+    proves: list[Criterion] = Field(
+        default_factory=list, description="The requirements this proves, each with ID and text"
     )
     faults: list[FaultSpec] = Field(default_factory=list)
     replicas: list[int] = Field(
@@ -191,6 +188,21 @@ class ProbeSpec(_Spec):
     min_efficiency: float = Field(
         default=0.7, gt=0, le=1, description="Scale probes: share of perfect growth to reach"
     )
+    sabotage: Literal["errors", "slow", "drops", "bottleneck", "unprotected"] | None = Field(
+        default=None, description="How `--sabotage` breaks the app; the default fits the kind"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _start_from_catalog(cls, data: object) -> object:
+        if not isinstance(data, dict) or not data.get("use"):
+            return data
+        catalog = probe_catalog()
+        if data["use"] not in catalog:
+            raise ValueError(f"no ready-made probe {data['use']!r}; known: {', '.join(catalog)}")
+        base = {k: v for k, v in catalog[data["use"]].items() if k != "question"}
+        env = {**base.get("env", {}), **data.get("env", {})}
+        return {"name": data["use"], **base, **data, "env": env}
 
     @model_validator(mode="after")
     def _fits_its_kind(self) -> ProbeSpec:
@@ -205,27 +217,75 @@ class ProbeSpec(_Spec):
         return self
 
 
-class ReadinessSpec(_Spec):
-    """Load, scale, chaos, property and security tests on a throwaway local cluster."""
+def probe_catalog() -> dict[str, dict]:
+    path = Path(__file__).with_name("readiness") / "catalog.toml"
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
+
+class ReadinessSpec(_Spec):
+    """Load, scale, chaos, property and security tests on a throwaway local cluster.
+
+    What to test, simplest first:
+    - a service: give its `port`, and the factory deploys it with sensible defaults;
+    - a service with its own Kubernetes files: give `manifests` and the `url` inside;
+    - anything else that runs in a container (a library, a batch job, a command): give
+      neither, and probes run commands in the project's image.
+    """
+
+    image: str | None = Field(
+        default=None, description="A ready image to test; None builds the project's Dockerfile"
+    )
+    dockerfile: str = "Dockerfile"
+    context: str = "."
+    port: int | None = Field(default=None, gt=0, le=65535, description="The app's HTTP port")
+    health: str | None = Field(
+        default=None, description="Path that answers 200 when ready; None checks the port"
+    )
+    env: dict[str, str] = Field(
+        default_factory=dict, description="Non-secret settings for the app; with port only"
+    )
+    start_replicas: int = Field(default=2, gt=0, description="With port only")
+    cpu: str = Field(default="500m", description="CPU limit for each replica; with port only")
+    memory: str = Field(default="512Mi", description="With port only")
+    manifests: str | None = Field(default=None, description="Folder of Kubernetes manifests")
+    app: str = Field(default="app", description="Name of the app's Deployment")
+    url: str | None = Field(default=None, description="The app's URL inside the cluster")
+    app_start_timeout_s: int = Field(default=180, gt=0)
+    files: str | None = Field(default=None, description="Folder mounted into probes at /probes")
     provider: Literal["k3s"] = "k3s"
     cluster_image: str = "rancher/k3s:v1.37.4-k3s1"
     cluster_cpus: float | None = Field(default=None, gt=0)
     cluster_memory: str = Field(default="4g", pattern=r"^\d+[kmg]$")
-    start_timeout_s: int = Field(default=180, gt=0)
-    image: ImageSpec = Field(default_factory=ImageSpec)
-    app: str = Field(description="Name of the app's Deployment; its image becomes the built one")
-    url: str = Field(description="The app's URL inside the cluster, for example http://shop:8000")
-    manifests: str = Field(default="deploy", description="Folder of Kubernetes manifests")
-    files: str | None = Field(default=None, description="Folder mounted into probes at /probes")
+    start_timeout_s: int = Field(default=180, gt=0, description="Limit for the cluster to start")
+    sabotage_image: str = Field(
+        default="python:3.13-slim", description="Python image for `--sabotage`"
+    )
     probes: list[ProbeSpec] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def _unique_probe_names(self) -> ReadinessSpec:
+    def _makes_sense(self) -> ReadinessSpec:
         names = [p.name for p in self.probes]
         if len(set(names)) != len(names):
             raise ValueError("probe names must be unique")
+        if self.manifests and not self.url:
+            raise ValueError("with manifests, url says where the app answers inside the cluster")
+        if self.manifests and self.port:
+            raise ValueError("give port or manifests, not both")
+        if self.url and not self.manifests:
+            raise ValueError("url goes with manifests; with port it is worked out")
+        if not self.is_service:
+            for probe in self.probes:
+                if probe.use or probe.kind in ("scale", "chaos"):
+                    raise ValueError(f"probe {probe.name} needs a service: give port or manifests")
         return self
+
+    @property
+    def is_service(self) -> bool:
+        return bool(self.port or self.manifests)
+
+    @property
+    def target_url(self) -> str | None:
+        return self.url or (f"http://{self.app}:{self.port}" if self.port else None)
 
 
 class SecretsSpec(_Spec):
@@ -257,7 +317,7 @@ class SecretsSpec(_Spec):
 
 class ProjectConfig(_Spec):
     project: ProjectSpec
-    checks: list[CheckSpec] = Field(min_length=1)
+    checks: list[CheckSpec] = Field(default_factory=list)
     tasks: TasksSpec | None = None
     sandbox: SandboxSpec = Field(default_factory=SandboxSpec)
     workers: WorkersSpec = Field(default_factory=WorkersSpec)
@@ -286,7 +346,7 @@ class ProjectConfig(_Spec):
 def load_config(root: Path) -> ProjectConfig:
     path = root / CONFIG_FILE
     if not path.is_file():
-        raise ConfigError(f"no {CONFIG_FILE} in {root}")
+        raise ConfigError(f"no {CONFIG_FILE} in {root}; `factory init` writes one")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:

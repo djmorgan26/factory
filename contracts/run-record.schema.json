@@ -152,12 +152,12 @@
           "title": "Metrics",
           "type": "object"
         },
-        "criteria": {
-          "description": "IDs of the acceptance criteria this check proves",
+        "proves": {
+          "description": "The requirements this check proves",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/Criterion"
           },
-          "title": "Criteria",
+          "title": "Proves",
           "type": "array"
         }
       },

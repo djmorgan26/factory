@@ -59,7 +59,9 @@ jobs:
         part:
           - name: practice app holds up
             run: uv run factory readiness run --verbose --root examples/practice-app
-          - name: probes catch a broken app
+          - name: probes notice a sabotaged app
+            run: uv run factory readiness run --sabotage --verbose --root examples/practice-app
+          - name: projects that are not services
             run: uv run pytest -q tests/test_readiness_cluster.py
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -76,3 +78,12 @@ jobs:
 
       - name: ${{ matrix.part.name }}
         run: ${{ matrix.part.run }}
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readiness-${{ strategy.job-index }}
+          path: examples/practice-app/.factory/readiness/
+          include-hidden-files: true
+          if-no-files-found: ignore

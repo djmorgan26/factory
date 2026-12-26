@@ -29,59 +29,39 @@ max_parallel = 3
 
 [loop]
 # A worker may not weaken what it is measured by.
-protected = ["factory.toml", "deploy/*", "probes/*", "Dockerfile"]
+protected = ["factory.toml", "deploy/*", "Dockerfile"]
 
 # Readiness: the running app on a local Kubernetes cluster, for free. From the repo root:
 #   uv run factory readiness run --root examples/practice-app
 [readiness]
 app = "shop"
 url = "http://shop:8000"
-files = "probes"
+manifests = "deploy"
 
 [[readiness.probes]]
-name = "odd-input"
-kind = "property"
-image = "schemathesis/schemathesis:4.36.5"
-# A fixed seed makes a failure repeat. Every built-in check runs.
-args = [
-    "run", "http://shop:8000/openapi.json", "--wait-for-schema", "10",
-    "--checks", "all", "--seed", "1", "--max-examples", "60", "--no-color",
-]
+use = "odd-input"
+proves = [{ id = "API-1", text = "No request, valid or not, gets an answer the schema does not allow" }]
 
 [[readiness.probes]]
-name = "steady-load"
-kind = "load"
-image = "grafana/k6:2.4.0"
-args = ["run", "--quiet", "/probes/steady.js"]
-env = { RATE = "40", DURATION = "20s", MAX_FAILED_SHARE = "0.001", MAX_P95_MS = "500" }
+use = "steady-load"
+proves = [{ id = "LOAD-1", text = "At 40 orders a second, 95% answer within 500 ms and at most 0.1% fail" }]
+env = { RATE = "40", REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
 
 [[readiness.probes]]
-name = "more-replicas-more-orders"
-kind = "scale"
-image = "grafana/k6:2.4.0"
-args = ["run", "--quiet", "/probes/capacity.js"]
-env = { USERS = "24", DURATION = "10s" }
-replicas = [1, 2, 4]
-metric = "requests_per_s"
-min_efficiency = 0.7
+use = "sudden-spike"
+proves = [{ id = "LOAD-2", text = "A jump from 20 to 100 orders a second fails at most 1%" }]
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
 
 [[readiness.probes]]
-name = "survives-lost-replicas"
-kind = "chaos"
-image = "grafana/k6:2.4.0"
-args = ["run", "--quiet", "/probes/steady.js"]
-env = { RATE = "20", DURATION = "30s", MAX_FAILED_SHARE = "0.01", MAX_P95_MS = "1000" }
-faults = [
-    { at_s = 5, kubectl = ["rollout", "restart", "deployment/shop"] },
-    { at_s = 20, kubectl = ["scale", "deployment/shop", "--replicas=1"] },
-]
+use = "more-replicas"
+proves = [{ id = "SCALE-1", text = "2 and 4 replicas each reach at least 70% of perfect growth" }]
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
 
 [[readiness.probes]]
-name = "attack-scan"
-kind = "security"
-image = "zaproxy/zap-stable:2.17.1"
-args = [
-    "zap-api-scan.py", "-t", "http://shop:8000/openapi.json", "-f", "openapi",
-    "-s", "-z", "-silent",
-]
-timeout_s = 600
+use = "lost-replicas"
+proves = [{ id = "UP-1", text = "Callers see at most 1% failures while replicas restart and one is taken away" }]
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+
+[[readiness.probes]]
+use = "api-attack-scan"
+proves = [{ id = "SEC-1", text = "The scan finds nothing at warning level or above" }]

@@ -1,71 +1,43 @@
-"""Do the probes catch a bad app? Breaks the shop on purpose and expects each to notice.
+"""Readiness on a real cluster, for a project that is not a service.
 
-A test suite that passes a broken app is worse than none, so this is the test that gives
-the readiness results their meaning. Needs Docker and pulls large images.
+The practice app's own probes, and its sabotage run, are separate CI jobs. Needs Docker.
 """
 
-import shutil
-
 import pytest
-from conftest import PRACTICE_APP
 
 from factory.config import load_config
 from factory.readiness import prune_clusters, run_readiness
 
 pytestmark = pytest.mark.cluster
 
-API, SHOP, CONFIG = "shop/api.py", "deploy/shop.yaml", "factory.toml"
-QUICK = [(CONFIG, 'RATE = "40", DURATION = "20s"', 'RATE = "40", DURATION = "6s"')]
-READY = """          readinessProbe:
-            httpGet: {path: /healthz, port: 8000}
-            periodSeconds: 1
+CONFIG = """
+[project]
+name = "library"
+
+[readiness]
+[[readiness.probes]]
+name = "adds-up"
+command = ["python", "-c", "import sums; assert sums.add(2, 2) == 4, sums.add(2, 2)"]
+
+[[readiness.probes]]
+name = "cannot-reach-out"
+command = ["python", "-c", "import socket; socket.create_connection(('1.1.1.1', 443), 5)"]
 """
-BROKEN = {
-    "crashes on a quantity it should reject": (
-        "odd-input",
-        [(API, "if not whole or not 1 <= value", "if False and not 1 <= value")],
-    ),
-    "takes too long to answer": (
-        "steady-load",
-        [
-            *QUICK,
-            (API, "    cart = Cart(CATALOG)\n", "    cart = Cart(CATALOG)\n    time.sleep(0.6)\n"),
-        ],
-    ),
-    "gets traffic before it is ready": (
-        "survives-lost-replicas",
-        [
-            (SHOP, READY, ""),
-            (API, "    server = Server(", "    time.sleep(5)\n    server = Server("),
-        ],
-    ),
-    "leaves out a security header": (
-        "attack-scan",
-        [(API, '        self.send_header("X-Content-Type-Options", "nosniff")\n', "")],
-    ),
-}
+
+
+@pytest.mark.parametrize(("sign", "expected"), [("+", "pass"), ("*", "pass"), ("-", "fail")])
+def test_a_library_is_tested_in_its_own_image(sign, expected, tmp_path):
+    (tmp_path / "factory.toml").write_text(CONFIG)
+    (tmp_path / "sums.py").write_text(f"def add(a, b):\n    return a {sign} b\n")
+    (tmp_path / "Dockerfile").write_text("FROM python:3.13-slim\nCOPY sums.py ./\n")
+    report, folder = run_readiness(tmp_path, load_config(tmp_path), keep=True)
+    adds, reaches = report.results
+    assert adds.status == expected, adds.summary
+    assert reaches.status == "fail" and "Error" in reaches.output, "probes stay in the cluster"
+    assert (folder / "report.html").is_file()
 
 
 @pytest.fixture(scope="module", autouse=True)
 def one_cluster():
     yield
     prune_clusters()
-
-
-@pytest.mark.parametrize("fault", BROKEN)
-def test_a_broken_app_fails_its_probe(fault, tmp_path):
-    probe, edits = BROKEN[fault]
-    root = tmp_path / "app"
-    shutil.copytree(PRACTICE_APP, root, ignore=shutil.ignore_patterns(".venv", ".factory"))
-    for name, old, new in [
-        *edits,
-        (CONFIG, 'name = "practice-app"', 'name = "broken-shop"'),  # its own cluster
-    ]:
-        text = (root / name).read_text(encoding="utf-8")
-        assert text.count(old) == 1, f"{name} changed; update this test: {old!r}"
-        (root / name).write_text(text.replace(old, new), encoding="utf-8")
-    report = run_readiness(root, load_config(root), only=[probe], keep=True)
-    result = report.results[0]
-    assert result.status == "fail", (result.status, result.summary)
-    assert result.summary, "a failure must say what is wrong"
-    print(fault, "->", result.summary[:6])

@@ -8,12 +8,13 @@ Load, scale, chaos and security tests usually wait for a cloud environment, so t
 
 ## Decision
 - **k3s in one Docker container.** It is real Kubernetes, starts in well under a minute and leaves nothing behind. kind failed on machines with the older cgroup v1, including the cloud machine this was built on. kubectl runs only inside that container, so no command can reach another cluster.
-- **A probe is a container whose exit code is the verdict.** Any tool fits without an adapter. Probes for the practice app use Schemathesis, k6 and ZAP, all named and pinned in `factory.toml`. Results use the same check report as every other check.
+- **Anything that runs in a container can be tested.** A port is enough for a service, a folder of manifests covers anything bigger, and a library or batch job needs neither. Nobody has to know Kubernetes to start.
+- **A probe is a container whose exit code is the verdict.** Any tool fits without an adapter. Ready-made probes (Schemathesis, k6, ZAP) live in one pinned catalog, and a project overrides what it needs. Results use the same check report as every other check, saved as HTML, JUnit and JSON.
 - **The factory adds only what one container cannot do:** cause faults on time, and compare sizes for a scale probe.
 - **Scale is shown by shape, not size.** Each replica gets a small, fixed share of a CPU, so capacity must come from replicas. The run stops if the cluster does not enforce CPU limits.
 - **Probes cannot leave the cluster.** A network policy blocks everything else, so an attack tool cannot hit the wrong system.
 - **Agents choose what to test; code decides whether it passed.** The readiness-testing skill holds the judgment. Probes and manifests are protected files, so a worker cannot weaken them.
-- **The probes are tested too:** CI breaks the practice app in several ways and fails if a probe misses it.
+- **The probes are tested too.** `--sabotage` puts a misbehaving go-between in front of the app, with a fault that fits each kind of probe. A probe that still passes is reported as proving nothing. It needs no change to the app, so it works on any HTTP service.
 
 ## Consequences
 Anyone with Docker can repeat a run for free. The numbers show whether capacity grows and faults stay hidden, not what production will reach. The cluster container is privileged, so a probe image must be one you trust as much as any tool you run. A scale probe needs a few free CPUs.

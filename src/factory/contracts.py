@@ -62,8 +62,8 @@ class CheckResult(Contract):
     metrics: dict[str, float] = Field(
         default_factory=dict, description="Numbers the check measured, such as requests per second"
     )
-    criteria: list[str] = Field(
-        default_factory=list, description="IDs of the acceptance criteria this check proves"
+    proves: list[Criterion] = Field(
+        default_factory=list, description="The requirements this check proves"
     )
 
 

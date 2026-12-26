@@ -6,6 +6,15 @@ from factory.contracts import CheckReport
 from factory.doctor import Finding
 
 
+def readiness_catalog(catalog: dict[str, dict]) -> str:
+    width = max(len(name) for name in catalog)
+    lines = [f"  {name:<{width}}  {probe['question']}" for name, probe in catalog.items()]
+    for i, probe in enumerate(catalog.values()):
+        settings = ", ".join(f"{k}={v}" for k, v in probe["env"].items() if k != "SHAPE")
+        lines[i] += f"\n  {'':<{width}}  settings: {settings}"
+    return "\n".join(lines)
+
+
 def check_report(report: CheckReport, verbose: bool = False) -> str:
     lines = [
         f"{report.subject}  {report.status.upper()}  "
@@ -14,6 +23,7 @@ def check_report(report: CheckReport, verbose: bool = False) -> str:
     width = max((len(r.name) for r in report.results), default=0)
     for r in report.results:
         lines.append(f"  {r.status.upper():7} {r.name:<{width}}  {r.duration_s:.1f}s")
+        lines.extend(f"            proves {c.id}: {c.text}" for c in r.proves)
         if r.metrics:
             numbers = ", ".join(f"{k} {v:g}" for k, v in r.metrics.items())
             lines.append(f"            {numbers}")

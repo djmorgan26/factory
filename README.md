@@ -44,15 +44,31 @@ With a model (any OpenAI-compatible address, set under `[workers.model]` in `fac
 uv run factory work T01 --worker deepagents --root examples/practice-app
 ```
 
-### Prove it holds up
+### Test any app
 
-Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. The first run downloads the test tools (about 4 GB).
+Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. You need Docker, not Kubernetes knowledge. In your own project:
 
 ```bash
-uv run factory readiness run --root examples/practice-app
+uvx --from git+https://github.com/djmorgan26/factory factory init
 ```
 
-Behind a proxy that re-signs TLS, set `FACTORY_CA_BUNDLE` to your certificate file.
+```bash
+uvx --from git+https://github.com/djmorgan26/factory factory readiness run
+```
+
+`init` finds your lint and test commands and your Dockerfile's port, and writes a `factory.toml` you can change. To test something already built, name it: `factory init --image nginx:1.29-alpine --port 80`.
+
+| You have | Put in `[readiness]` | What happens |
+|---|---|---|
+| A Dockerfile, or any image, that answers HTTP | `port = 8080` | Deployed for you with sensible defaults |
+| Your own Kubernetes files, with databases and the rest | `manifests = "deploy"` and `url` | Deployed as you wrote it |
+| A library, a batch job, a command | neither | Your test commands run in your image |
+
+- **Ready-made probes:** `factory readiness list` shows each with the question it answers. A probe can also be any container that exits 0 when the app holds.
+- **Test the tests:** `factory readiness run --sabotage` breaks the app on purpose (slow answers, errors, cut connections, a bottleneck) without touching its code. A probe passes only if it notices.
+- **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
+
+The first run downloads the test tools: about 1 GB, and 3.5 GB more for the attack scans. Behind a proxy that re-signs TLS, set `FACTORY_CA_BUNDLE` to your certificate file.
 
 Secrets are asked for by name; [.env.example](.env.example) lists them all. They live in Google Secret Manager, or in a local `.env` with `backend = "env"` under `[secrets]` in `factory.toml`. Every value expires.
 

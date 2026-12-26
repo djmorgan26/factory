@@ -27,18 +27,10 @@ This one proves every task fails as shipped and passes with its fix.
 
 ## Is it ready for real use?
 
-`shop/api.py` serves the shop over HTTP, and `deploy/` runs it on Kubernetes. `factory.toml` lists the probes, their limits and their tools; the k6 scripts are in `probes/`.
-
-| Probe | Kind | Holds when |
-|---|---|---|
-| `odd-input` | property | No generated request, valid or not, gets an answer the API's schema does not allow |
-| `steady-load` | load | 40 orders a second for 20 seconds: 95% answered within 500 ms, at most 0.1% fail |
-| `more-replicas-more-orders` | scale | 2 and 4 replicas each reach at least 70% of perfect growth from 1 |
-| `survives-lost-replicas` | chaos | Callers see at most 1% failures while replicas restart and one is taken away |
-| `attack-scan` | security | ZAP finds nothing at warning level or above |
+`shop/api.py` serves the shop over HTTP, and `deploy/` runs it on Kubernetes. `factory.toml` lists the ready-made probes it uses, with the requirement each one proves.
 
 ```bash
 uv run factory readiness run --root examples/practice-app
 ```
 
-Add `--only steady-load` for one probe, and `--keep` to reuse the cluster (`uv run factory readiness prune` removes it). The probes check that the service holds up, not that prices are right: the planted bugs are for the tasks above.
+Add `--only steady-load` for one probe, `--keep` to reuse the cluster (`uv run factory readiness prune` removes it), and `--sabotage` to check that every probe notices a broken app. The probes check that the service holds up, not that prices are right: the planted bugs are for the tasks above.

@@ -26,7 +26,7 @@ Start with the cheapest one that could prove the requirement wrong. Most service
 3. **Hold the machine still.** Give the app small, fixed CPU and memory limits, and confirm they are enforced. Otherwise a scale test measures the computer.
 4. **Send load at a fixed rate, not from a fixed number of users,** for latency and chaos. Users who wait for slow answers send less, which hides the problem. Use fixed users only to find the ceiling.
 5. **Fail through the exit code,** and print the measured numbers so runs can be compared.
-6. **Prove the test can fail.** Break the app on purpose (remove a check, add a delay, drop the readiness probe) and see it go red. A test never seen failing proves nothing.
+6. **Prove the test can fail.** Break the app on purpose (add a delay, return errors, cut connections, drop a protection) and see it go red. A go-between in front of the app does this without touching its code. A test never seen failing proves nothing.
 7. **Stay in scope.** Run load and attack tools only against a copy you started, with no route to anything else.
 
 ## Reading a failure
