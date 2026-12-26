@@ -22,3 +22,6 @@
 /.github/instructions/agent-setup.instructions.md linguist-generated
 /.github/instructions/infra.instructions.md linguist-generated
 # END apm generated files: /
+
+# Fuzz seeds are exact bytes; never convert their line endings.
+/fuzz/corpus/** binary

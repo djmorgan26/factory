@@ -61,7 +61,7 @@ def docker_ready() -> bool:
 
 
 def image_tag(spec: SandboxSpec) -> str:
-    digest = hashlib.sha256(spec.base_image.encode())
+    digest = hashlib.sha256((spec.base_image or "").encode())
     for name in IMAGE_INPUTS:
         digest.update((CONTEXT / name).read_bytes())
     return f"{spec.image}:{digest.hexdigest()[:12]}"
@@ -79,8 +79,7 @@ def ensure_image(spec: SandboxSpec) -> str:
                 tag,
                 "--label",
                 f"{IMAGE_LABEL}=1",
-                "--build-arg",
-                f"BASE_IMAGE={spec.base_image}",
+                *(["--build-arg", f"BASE_IMAGE={spec.base_image}"] if spec.base_image else []),
                 str(CONTEXT),
             ],
             timeout=900,

@@ -27,6 +27,8 @@ resource "github_repository" "factory" {
   }
 }
 
+# Private vulnerability reporting (SECURITY.md relies on it) has no resource or
+# attribute in the GitHub provider as of 6.13. Manage it here once one exists.
 resource "github_repository_vulnerability_alerts" "factory" {
   repository = github_repository.factory.name
   enabled    = true

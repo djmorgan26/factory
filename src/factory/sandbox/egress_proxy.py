@@ -57,9 +57,39 @@ def is_allowed(
 
 def _split_host_port(target: str, default_port: int) -> tuple[str, int]:
     host, _, port = target.rpartition(":")
-    if not host or not port.isdigit():
+    # isascii: str.isdigit() also accepts digits like '²' that int() rejects.
+    if not host or not (port.isascii() and port.isdigit() and len(port) <= 5):
         return target.strip("[]"), default_port
     return host.strip("[]"), int(port)
+
+
+class BadRequest(ValueError):
+    """The request head cannot be served; the message says why."""
+
+
+def parse_request(head: bytes) -> tuple[str, str, int, bytes]:
+    """Split a request head into (method, host, port, head to send upstream).
+
+    CONNECT sends nothing upstream. Plain HTTP must use an absolute http:// URL, which
+    is rewritten to a path for the upstream server. Raises BadRequest otherwise.
+    """
+    request_line, _, rest = head.partition(b"\r\n")
+    parts = request_line.decode("latin-1").split()
+    if len(parts) != 3:
+        raise BadRequest("malformed request")
+    method, target, version = parts
+    if method == "CONNECT":
+        host, port = _split_host_port(target, 443)
+        return method, host, port, b""
+    try:
+        url = urlsplit(target)
+        port = url.port or 80
+    except ValueError:  # a bad port or a broken [IPv6] literal
+        raise BadRequest("malformed URL") from None
+    if url.scheme != "http" or not url.hostname:
+        raise BadRequest("only http:// or CONNECT")
+    path = (url.path or "/") + (f"?{url.query}" if url.query else "")
+    return method, url.hostname, port, f"{method} {path} {version}\r\n".encode("latin-1") + rest
 
 
 def _response(status: str, reason: str) -> bytes:
@@ -96,7 +126,7 @@ class EgressProxy:
             infos = await asyncio.get_running_loop().getaddrinfo(
                 host, port, type=socket.SOCK_STREAM
             )
-        except OSError:
+        except (OSError, ValueError):  # ValueError: not a valid name (empty or long label)
             return False, "host did not resolve", []
         addresses = list(dict.fromkeys(info[4][0] for info in infos))
         private = [a for a in addresses if not ipaddress.ip_address(a).is_global]
@@ -120,26 +150,12 @@ class EgressProxy:
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError):
             writer.close()
             return
-        request_line, _, rest = head.partition(b"\r\n")
-        parts = request_line.decode("latin-1").split()
-        if len(parts) != 3:
-            writer.write(_response("400 Bad Request", "malformed request"))
+        try:
+            method, host, port, upstream_head = parse_request(head)
+        except BadRequest as exc:
+            writer.write(_response("400 Bad Request", str(exc)))
             await _close(writer)
             return
-        method, target, version = parts
-
-        if method == "CONNECT":
-            host, port = _split_host_port(target, 443)
-            upstream_head = b""
-        else:
-            url = urlsplit(target)
-            if url.scheme != "http" or not url.hostname:
-                writer.write(_response("400 Bad Request", "only http:// or CONNECT"))
-                await _close(writer)
-                return
-            host, port = url.hostname, url.port or 80
-            path = (url.path or "/") + (f"?{url.query}" if url.query else "")
-            upstream_head = f"{method} {path} {version}\r\n".encode() + rest
 
         allowed, reason, addresses = await self.decide(host, port)
         self.log(

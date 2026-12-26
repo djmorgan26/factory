@@ -17,6 +17,9 @@ from factory.secrets.redaction import register
 
 _LINE = re.compile(rf"\s*(?:export\s+)?({NAME.pattern})\s*=(.*)")
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+# Only these end a line. str.splitlines() also splits on form feeds, U+2028 and other
+# characters that may sit inside a quoted value.
+_NEWLINE = re.compile(r"\r\n?|\n")
 
 
 def _quoted(rest: str, where: str) -> str:
@@ -45,7 +48,7 @@ def parse_env(text: str, source: str = ".env") -> dict[str, str]:
     Errors name the line, never its contents, since a line may hold a value.
     """
     values: dict[str, str] = {}
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, line in enumerate(_NEWLINE.split(text), start=1):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
