@@ -9,12 +9,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from factory.config import ConfigError, ProbeSpec, ReadinessSpec, probe_catalog
+from factory.config import ConfigError, ProbeSpec, ProjectConfig, ReadinessSpec, probe_catalog
 from factory.contracts import CheckReport, CheckResult
+from factory.readiness.cluster import full_name
 from factory.readiness.report import save
 from factory.readiness.runner import (
     SABOTAGE,
     Outcome,
+    containers,
+    images,
     judge_sabotage,
     judge_scale,
     probe_files,
@@ -100,6 +103,41 @@ def test_sabotage_turns_the_verdict_round():
     assert judge_sabotage(Outcome("fail", 1, "", {}), "slow").status == "pass"
     broken = judge_sabotage(Outcome("error", None, "", {}, "no cluster"), "slow")
     assert (broken.status, broken.problem) == ("error", "no cluster"), "not tested is not noticed"
+
+
+@pytest.mark.parametrize(
+    ("image", "registry", "path"),
+    [
+        ("python:3.13-slim", "docker.io", "library/python:3.13-slim"),
+        ("grafana/k6:2.4.0", "docker.io", "grafana/k6:2.4.0"),
+        ("ghcr.io/a/b:1", "ghcr.io", "a/b:1"),
+        ("localhost/a:1", "localhost", "a:1"),
+        ("registry:5000/a@sha256:0", "registry:5000", "a@sha256:0"),
+    ],
+)
+def test_an_image_name_is_split_the_way_docker_reads_it(image, registry, path):
+    assert full_name(image) == (registry, path)
+
+
+def test_the_image_list_includes_those_in_manifests(tmp_path):
+    (tmp_path / "deploy").mkdir()
+    text = "spec:\n  - image: 'postgres:18' # db\n  - name: x\n    image: redis:8\n"
+    (tmp_path / "deploy" / "db.yaml").write_text(text)
+    spec = {"manifests": "deploy", "url": "http://a", "probes": [{"use": "steady-load"}]}
+    config = ProjectConfig(project={"name": "x"}, readiness=spec)
+    found = images(tmp_path, config)
+    assert {"postgres:18", "redis:8", spec_image("steady-load")} < set(found)
+    assert set(config.readiness.system_images) < set(found)
+
+
+def spec_image(name: str) -> str:
+    return probe_catalog()[name]["image"]
+
+
+def test_containers_are_found_in_any_kind_of_workload():
+    pod = {"containers": [{"image": "a"}], "initContainers": [{"image": "b"}]}
+    job = {"kind": "CronJob", "spec": {"jobTemplate": {"spec": {"template": {"spec": pod}}}}}
+    assert [c["image"] for c in containers([job, {"kind": "Service"}])] == ["a", "b"]
 
 
 NASTY = CheckResult(

@@ -12,7 +12,8 @@ Load, scale, chaos and security tests usually wait for a cloud environment, so t
 - **A probe is a container whose exit code is the verdict.** Any tool fits without an adapter. Ready-made probes (Schemathesis, k6, ZAP) live in one pinned catalog, and a project overrides what it needs. Results use the same check report as every other check, saved as HTML, JUnit and JSON.
 - **The factory adds only what one container cannot do:** cause faults on time, and compare sizes for a scale probe.
 - **Scale is shown by shape, not size.** Each replica gets a small, fixed share of a CPU, so capacity must come from replicas. The run stops if the cluster does not enforce CPU limits.
-- **Probes cannot leave the cluster.** A network policy blocks everything else, so an attack tool cannot hit the wrong system.
+- **Probes cannot leave the cluster.** Pods have no route out of it from the first moment, so an attack tool cannot hit the wrong system. A network policy alone was not enough: Kubernetes applies it a moment after a pod starts.
+- **The cluster pulls nothing.** Every image, its own included, comes through the local Docker with the sign-ins that machine already has. So it works behind a company registry, and `factory readiness images` lists everything to approve.
 - **Agents choose what to test; code decides whether it passed.** The readiness-testing skill holds the judgment. Probes and manifests are protected files, so a worker cannot weaken them.
 - **The probes are tested too.** `--sabotage` puts a misbehaving go-between in front of the app, with a fault that fits each kind of probe. A probe that still passes is reported as proving nothing. It needs no change to the app, so it works on any HTTP service.
 

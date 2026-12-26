@@ -68,7 +68,9 @@ uvx --from git+https://github.com/djmorgan26/factory factory readiness run
 - **Test the tests:** `factory readiness run --sabotage` breaks the app on purpose (slow answers, errors, cut connections, a bottleneck) without touching its code. A probe passes only if it notices.
 - **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
 
-The first run downloads the test tools: about 1 GB, and 3.5 GB more for the attack scans. Behind a proxy that re-signs TLS, set `FACTORY_CA_BUNDLE` to your certificate file.
+- **Company registries:** `factory readiness images` lists every image a run needs. To pull them from your own registry, add `mirrors = { "docker.io" = "registry.example.com/dockerhub" }`; Docker's own sign-in is used.
+
+The first run downloads the test tools: about 1 GB, and 3.5 GB more for the attack scans.
 
 Secrets are asked for by name; [.env.example](.env.example) lists them all. They live in Google Secret Manager, or in a local `.env` with `backend = "env"` under `[secrets]` in `factory.toml`. Every value expires.
 

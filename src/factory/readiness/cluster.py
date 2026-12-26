@@ -1,8 +1,9 @@
 """A real Kubernetes cluster in one Docker container (k3s): free, local, gone afterwards.
 
 kubectl runs only inside that container, so nothing here can touch another cluster,
-whatever this machine's own kubectl points at. Images come from the local Docker, so
-the cluster never needs a registry login.
+whatever this machine's own kubectl points at. Every image comes from the local Docker,
+which already has this machine's sign-ins, proxy and certificates. The cluster itself
+cannot pull anything.
 """
 
 from __future__ import annotations
@@ -18,17 +19,35 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 from factory.config import ReadinessSpec
-from factory.sandbox.docker import ca_bundle, docker_ready
+from factory.sandbox.docker import docker_ready
+from factory.secrets import redact
 
 log = logging.getLogger(__name__)
 
 LABEL = "factory.cluster"
-CA_PATH = "etc/factory-ca.pem"
+CTR = ("ctr", "--namespace", "k8s.io")
+UNUSED = ("traefik", "servicelb", "metrics-server", "gateway-api-crd")
+REGISTRIES_PATH = "etc/rancher/k3s/registries.yaml"
+# Every registry leads nowhere, so an image nobody listed fails instead of being fetched.
+NO_PULLS = b"""mirrors:
+  "*":
+    endpoint: ["http://127.0.0.1:1"]
+"""
 CONTAINERD_PATH = "var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/factory.toml"
 # Lets pods start where Docker itself runs in a container or VM without full privileges.
 CONTAINERD = b"""version = 3
 [plugins.'io.containerd.cri.v1.runtime']
   restrict_oom_score_adj = true
+"""
+
+
+# Pods reach pods; anything they send further has no route. Kubernetes' own network rules
+# start a moment after a pod does, which would leave an attack tool that moment.
+PODS, PODS_SIDE = "10.42.0.0/16", "cni0"
+STAY_INSIDE = f"""set -e
+ip route add unreachable default table 100
+ip rule add iif {PODS_SIDE} lookup 100 priority 101
+ip rule add iif {PODS_SIDE} to {PODS} lookup main priority 100
 """
 
 
@@ -49,9 +68,35 @@ def docker(
     return proc
 
 
+def full_name(image: str) -> tuple[str, str]:
+    """Registry and the rest, with what Docker leaves out filled in."""
+    first, _, rest = image.partition("/")
+    if rest and ("." in first or ":" in first or first == "localhost"):
+        return first, rest
+    return "docker.io", image if rest else f"library/{image}"
+
+
+def fetch(image: str, mirrors: dict[str, str]) -> None:
+    """Make sure the local Docker has the image, from the registry's mirror if it has one."""
+    if docker(["image", "inspect", image], check=False).returncode == 0:
+        return
+    registry, path = full_name(image)
+    source = f"{mirrors[registry].rstrip('/')}/{path}" if registry in mirrors else image
+    log.info("pulling %s (first use only)", source)
+    docker(["pull", "--quiet", source], timeout=1200)
+    if source != image and "@" not in image:
+        docker(["tag", source, image])
+
+
+def image_size(image: str) -> int | None:
+    """Bytes on this machine, or None if it is not here yet."""
+    found = docker(["image", "inspect", "-f", "{{.Size}}", image], check=False)
+    return int(found.stdout) if found.returncode == 0 else None
+
+
 class K3sCluster:
-    def __init__(self, name: str) -> None:
-        self.name = name
+    def __init__(self, name: str, mirrors: dict[str, str] | None = None) -> None:
+        self.name, self.mirrors = name, mirrors or {}
 
     def kubectl(
         self, args: Sequence[str], *, stdin: str | None = None, timeout: float = 60
@@ -64,7 +109,7 @@ class K3sCluster:
             check=False,
         )
         output = proc.stdout + (proc.stderr if proc.returncode else b"")
-        return proc.returncode, output.decode("utf-8", "replace")
+        return proc.returncode, redact(output.decode("utf-8", "replace"))
 
     def must(self, args: Sequence[str], **options) -> str:
         code, output = self.kubectl(args, **options)
@@ -78,22 +123,50 @@ class K3sCluster:
 
     def load_image(self, image: str) -> None:
         """Copy an image from the local Docker, pulling it first if Docker lacks it."""
-        if docker(["image", "inspect", image], check=False).returncode != 0:
-            log.info("pulling %s (first use only)", image)
-            docker(["pull", "--quiet", image], timeout=1200)
+        fetch(image, self.mirrors)
         known = docker(["exec", self.name, "crictl", "inspecti", image], check=False)
         if known.returncode == 0:
             return
         log.info("copying %s into the cluster", image)
+        if self._import(image) is None:
+            return
+        # Some Docker versions (29.4 for one) save certain images without their content.
+        # Building an unchanged copy gives an archive that is complete.
+        copy = f"factory-copy:{uuid.uuid4().hex[:12]}"
+        docker(["build", "--quiet", "--tag", copy, "-"], stdin=f"FROM {image}".encode())
+        try:
+            problem = self._import(copy)
+        finally:
+            docker(["rmi", copy], check=False)
+        if problem:
+            raise ClusterError(f"could not copy {image} into the cluster: {problem}")
+        names = ["/".join(full_name(name)) for name in (copy, image)]
+        docker(["exec", self.name, *CTR, "images", "tag", "--force", *names])
+        docker(["exec", self.name, *CTR, "images", "rm", names[0]])
+
+    def _import(self, image: str) -> str | None:
+        """Returns what went wrong, or None."""
         save = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE)
-        load = ["docker", "exec", "-i", self.name, "ctr", "--namespace", "k8s.io"]
         done = subprocess.run(
-            [*load, "images", "import", "-"], stdin=save.stdout, capture_output=True, timeout=900
+            ["docker", "exec", "-i", self.name, *CTR, "images", "import", "-"],
+            stdin=save.stdout,
+            capture_output=True,
+            timeout=900,
         )
         save.stdout.close()
-        if save.wait() != 0 or done.returncode != 0:
-            detail = done.stderr.decode("utf-8", "replace").strip()
-            raise ClusterError(f"could not copy {image} into the cluster: {detail[-1500:]}")
+        if save.wait() == 0 and done.returncode == 0:
+            return None
+        return done.stderr.decode("utf-8", "replace").strip()[-1500:] or "docker save failed"
+
+    def load_system_images(self, spec: ReadinessSpec) -> None:
+        """Straight after the start, so they are there when the cluster first asks for them."""
+        deadline = time.monotonic() + spec.start_timeout_s
+        while docker(["exec", self.name, "ctr", "version"], check=False).returncode != 0:
+            if time.monotonic() > deadline:
+                return  # wait_ready says what is wrong, with the logs
+            time.sleep(0.3)
+        for image in spec.system_images:
+            self.load_image(image)
 
     def wait_ready(self, timeout_s: float) -> None:
         deadline = time.monotonic() + timeout_s
@@ -102,7 +175,8 @@ class K3sCluster:
             if code == 0 and " Ready " in output:
                 # The default account comes a moment later, and pods need it.
                 if self.kubectl(["get", "serviceaccount", "default"])[0] == 0:
-                    return self._check_cpu_limits(output.split()[0])
+                    self._check_cpu_limits(output.split()[0])
+                    return self._wait_for_names(deadline)
             state = docker(["inspect", "-f", "{{.State.Running}}", self.name], check=False)
             if state.stdout.strip() != b"true":
                 break
@@ -110,6 +184,19 @@ class K3sCluster:
         logs = docker(["logs", "--tail", "15", self.name], check=False)
         tail = (logs.stdout + logs.stderr).decode("utf-8", "replace")
         raise ClusterError(f"the cluster was not ready after {timeout_s:.0f}s:\n{tail}")
+
+    def _wait_for_names(self, deadline: float) -> None:
+        """Without the cluster's own DNS, no pod finds another by name."""
+        dns = ["-n", "kube-system", "rollout", "status", "deployment/coredns", "--timeout=5s"]
+        while time.monotonic() < deadline:
+            code, output = self.kubectl(dns)
+            if code == 0:
+                return
+            time.sleep(1)
+        about = ["-n", "kube-system", "describe", "pods", "-l", "k8s-app=kube-dns"]
+        logs = ["-n", "kube-system", "logs", "deployment/coredns", "--tail=20"]
+        found = [output, self.kubectl(about)[1][-2500:], self.kubectl(logs)[1]]
+        raise ClusterError("the cluster's DNS did not start:\n" + "\n".join(found))
 
     def _check_cpu_limits(self, node: str) -> None:
         """A cluster that ignores CPU limits would make every scale result meaningless."""
@@ -130,24 +217,25 @@ def _files(contents: dict[str, bytes]) -> bytes:
 
 def _start(name: str, spec: ReadinessSpec) -> None:
     version = docker(["info", "--format", "{{.CgroupVersion}}"]).stdout.strip()
-    ca = ca_bundle()
-    files = {CONTAINERD_PATH: CONTAINERD}
-    if ca:
-        files[CA_PATH] = ca.read_bytes()
+    for image in [spec.cluster_image, *spec.system_images]:
+        fetch(image, spec.mirrors)
+    files = {CONTAINERD_PATH: CONTAINERD, REGISTRIES_PATH: NO_PULLS}
     docker(
         [
             *("create", "--name", name, "--label", f"{LABEL}=1", "--privileged"),
             *("--tmpfs", "/run", "--tmpfs", "/var/run", "--memory", spec.cluster_memory),
             *("--cgroupns", "private"),  # without it, k3s may drop every pod's CPU limit
             *(["--cpus", str(spec.cluster_cpus)] if spec.cluster_cpus else []),
-            *(["--env", f"SSL_CERT_FILE=/{CA_PATH}"] if ca else []),
-            *(spec.cluster_image, "server", "--disable=traefik", "--disable=servicelb"),
+            *(spec.cluster_image, "server", "--disable-default-registry-endpoint"),
+            f"--cluster-cidr={PODS}",
+            *(f"--disable={part}" for part in UNUSED),
             *(["--kubelet-arg=fail-cgroupv1=false"] if version == b"1" else []),
         ],
         timeout=600,
     )
     docker(["cp", "-", f"{name}:/"], stdin=_files(files))
     docker(["start", name])
+    docker(["exec", name, "sh", "-c", STAY_INSIDE])
 
 
 @contextmanager
@@ -157,12 +245,13 @@ def open_cluster(spec: ReadinessSpec, keep_as: str | None = None) -> Iterator[K3
         raise ClusterError("Docker is not running, or does not run Linux containers")
     name = f"factory-k3s-{keep_as or uuid.uuid4().hex[:10]}"
     running = docker(["inspect", "-f", "{{.State.Running}}", name], check=False)
-    cluster = K3sCluster(name)
+    cluster = K3sCluster(name, spec.mirrors)
     try:
         if running.stdout.strip() != b"true":
             docker(["rm", "--force", "--volumes", name], check=False)
             log.info("starting a local Kubernetes cluster")
             _start(name, spec)
+            cluster.load_system_images(spec)
         cluster.wait_ready(spec.start_timeout_s)
         yield cluster
     finally:

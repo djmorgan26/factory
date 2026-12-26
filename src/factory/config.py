@@ -254,6 +254,20 @@ class ReadinessSpec(_Spec):
     files: str | None = Field(default=None, description="Folder mounted into probes at /probes")
     provider: Literal["k3s"] = "k3s"
     cluster_image: str = "rancher/k3s:v1.37.4-k3s1"
+    system_images: list[str] = Field(
+        default_factory=lambda: [
+            "rancher/mirrored-pause:3.10.2",
+            "rancher/mirrored-coredns-coredns:1.15.0",
+            "rancher/local-path-provisioner:v0.0.38",
+            "rancher/mirrored-library-busybox:1.38.0",
+        ],
+        description="What cluster_image needs to start; change the two together",
+    )
+    mirrors: dict[str, str] = Field(
+        default_factory=dict,
+        description="Where to pull from instead, by registry: "
+        '{ "docker.io" = "registry.example.com/dockerhub" }. Docker\'s own sign-in is used',
+    )
     cluster_cpus: float | None = Field(default=None, gt=0)
     cluster_memory: str = Field(default="4g", pattern=r"^\d+[kmg]$")
     start_timeout_s: int = Field(default=180, gt=0, description="Limit for the cluster to start")

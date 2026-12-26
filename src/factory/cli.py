@@ -20,7 +20,7 @@ from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
 from factory.evidence.recorder import run_dir
 from factory.loop import run_loop
-from factory.readiness import ClusterError, prune_clusters, run_readiness
+from factory.readiness import ClusterError, image_size, images, prune_clusters, run_readiness
 from factory.review import create_reviewer
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
@@ -146,6 +146,17 @@ def cmd_readiness_run(args: argparse.Namespace) -> int:
 
 def cmd_readiness_list(args: argparse.Namespace) -> int:
     print(render.readiness_catalog(probe_catalog()))
+    return EXIT_OK
+
+
+def cmd_readiness_images(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    found = images(root, load_config(root))
+    width = max(map(len, found))
+    for image, used_by in found.items():
+        size = image_size(image)
+        shown = f"{size / 1e6:,.0f} MB" if size else "not here"
+        print(f"  {image:<{width}}  {shown:>9}  {used_by}")
     return EXIT_OK
 
 
@@ -370,6 +381,9 @@ def build_parser() -> argparse.ArgumentParser:
     r_run.set_defaults(func=cmd_readiness_run)
     r_list = ready_sub.add_parser("list", help="ready-made probes and the question each answers")
     r_list.set_defaults(func=cmd_readiness_list)
+    r_images = ready_sub.add_parser("images", help="every image a run needs, to approve or mirror")
+    r_images.add_argument("--root", default=".", help="project root (default: .)")
+    r_images.set_defaults(func=cmd_readiness_images)
     r_prune = ready_sub.add_parser("prune", help="remove every local cluster the factory made")
     r_prune.set_defaults(func=cmd_readiness_prune)
 
