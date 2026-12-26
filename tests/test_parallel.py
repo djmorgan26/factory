@@ -72,3 +72,31 @@ def test_tasks_run_in_parallel_and_fail_in_isolation():
     )
     print("\n" + "\n".join(lines))
     assert wall < total * 0.75, "tasks did not run in parallel"
+
+
+class LearnsFromLint:
+    """Right answer, one line too long; fixes it only once the loop says so. A real model
+    did exactly this through both harnesses, and called itself done."""
+
+    name = "learns"
+    needs = SandboxNeeds()
+
+    def __init__(self, bundle):
+        [fix] = solution_script(bundle)
+        self.good = fix
+        self.long = Write(fix.path, fix.content + f"\nNOTE = '{'x' * 120}'\n")
+        self.feedback = []
+
+    def run(self, task, sandbox, timeout_s, feedback=()):
+        self.feedback.append(list(feedback))
+        write = self.good if any("E501" in f for f in feedback) else self.long
+        return ScriptedWorker([write]).run(task, sandbox, timeout_s)
+
+
+def test_a_failed_check_goes_back_and_the_next_round_fixes_it():
+    config = load_config(PRACTICE_APP)
+    bundle = find_task(PRACTICE_APP, config, "T01")
+    worker = LearnsFromLint(bundle)
+    [attempt] = run_parallel(PRACTICE_APP, config, [Job(bundle, worker)])
+    assert (attempt.status, attempt.rounds, attempt.stop_reason) == ("pass", 2, "passed")
+    assert worker.feedback[0] == [] and "check 'lint'" in worker.feedback[1][0]

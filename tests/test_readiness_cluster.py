@@ -10,7 +10,7 @@ import pytest
 from conftest import PRACTICE_APP
 
 from factory.config import load_config
-from factory.readiness import clean, run_readiness
+from factory.readiness import prune_clusters, run_readiness
 
 pytestmark = pytest.mark.cluster
 
@@ -49,7 +49,7 @@ BROKEN = {
 @pytest.fixture(scope="module", autouse=True)
 def one_cluster():
     yield
-    clean()
+    prune_clusters()
 
 
 @pytest.mark.parametrize("fault", BROKEN)

@@ -5,7 +5,7 @@ reach anything. It runs in its own container from the sandbox image:
 
     python egress_proxy.py --allow pypi.org --allow "*.pythonhosted.org"
 
-With `--model-upstream URL` it also opens a model door on its own port: calls to
+With `--model-upstream URL` it also opens a model door on its own port: model calls to
 `http://<proxy>:<port>/v1/...` go to that URL with the key from MODEL_API_KEY added, so
 the sandbox can use a model without holding a credential.
 
@@ -205,11 +205,20 @@ class ModelDoorProxy:
         self.calls = 0
         self.log = log or (lambda entry: print(json.dumps(entry), flush=True))
 
+    # Asking a model, and nothing else the same key could do (files, admin, fine-tuning).
+    SERVED = {
+        ("GET", "/v1/models"),
+        ("POST", "/v1/chat/completions"),
+        ("POST", "/v1/completions"),
+        ("POST", "/v1/responses"),
+        ("POST", "/v1/messages"),
+        ("POST", "/v1/embeddings"),
+    }
+
     def refuse(self, method: str, path: str) -> str | None:
-        """Why a call is refused, or None. Only plain paths under /v1/ get through."""
-        plain = path.split("?", 1)[0]
-        if not plain.startswith("/v1/") or ".." in plain or "%" in plain or "//" in plain:
-            return "only /v1/ paths are served"
+        """Why a call is refused, or None."""
+        if (method, path.split("?", 1)[0]) not in self.SERVED:
+            return "the model door only serves model calls"
         if method == "POST" and self.max_calls and self.calls >= self.max_calls:
             return f"model call limit reached ({self.max_calls})"
         return None

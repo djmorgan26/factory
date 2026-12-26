@@ -127,12 +127,27 @@ def test_the_model_door_swaps_the_key_and_serves_only_v1():
     assert "Bearer real-key" in head and "fake" not in head and "X-Api-Key" not in head
 
 
-@given(st.text(alphabet="/.%v1abc?", max_size=20))
-def test_no_path_gets_around_the_model_door(tail):
-    door = ModelDoorProxy("http://models.example/v1", "k")
-    if door.refuse("GET", tail) is None:
-        plain = tail.split("?", 1)[0]
-        assert plain.startswith("/v1/") and ".." not in plain and "%" not in plain
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("DELETE", "/v1/files/f1"),
+        ("POST", "/v1/files"),
+        ("DELETE", "/v1/models"),
+        ("POST", "/key/generate"),
+        ("POST", "/v1/../key/generate"),
+        ("POST", "/v1/chat/completions/../../key/generate"),
+        ("POST", "/v1/chat%2fcompletions"),
+        ("post", "/v1/chat/completions"),
+        ("POST", "http://other.example/v1/chat/completions"),
+    ],
+)
+def test_the_key_can_only_ask_a_model(method, path):
+    assert ModelDoorProxy("http://models.example/v1", "k").refuse(method, path)
+
+
+@given(st.sampled_from(["GET", "POST", "PUT"]), st.text(alphabet="/.%v1abc?", max_size=20))
+def test_no_other_path_gets_through_the_model_door(method, path):
+    assert ModelDoorProxy("http://models.example/v1", "k").refuse(method, path)
 
 
 def test_the_model_door_counts_calls():

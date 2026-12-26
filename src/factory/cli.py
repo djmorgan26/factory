@@ -20,7 +20,7 @@ from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
 from factory.evidence.recorder import run_dir
 from factory.loop import run_loop
-from factory.readiness import ClusterError, clean, run_readiness
+from factory.readiness import ClusterError, prune_clusters, run_readiness
 from factory.review import create_reviewer
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
@@ -141,8 +141,8 @@ def cmd_readiness_run(args: argparse.Namespace) -> int:
     return EXIT_OK if report.status == "pass" else EXIT_FAIL
 
 
-def cmd_readiness_clean(args: argparse.Namespace) -> int:
-    print(f"removed {clean()} local clusters")
+def cmd_readiness_prune(args: argparse.Namespace) -> int:
+    print(f"removed {prune_clusters()} local clusters")
     return EXIT_OK
 
 
@@ -334,8 +334,8 @@ def build_parser() -> argparse.ArgumentParser:
     r_run.add_argument("--json", action="store_true")
     r_run.add_argument("--verbose", action="store_true", help="show full output")
     r_run.set_defaults(func=cmd_readiness_run)
-    r_clean = ready_sub.add_parser("clean", help="remove every local cluster the factory made")
-    r_clean.set_defaults(func=cmd_readiness_clean)
+    r_prune = ready_sub.add_parser("prune", help="remove every local cluster the factory made")
+    r_prune.set_defaults(func=cmd_readiness_prune)
 
     sandbox = sub.add_parser("sandbox", help="run commands in an isolated copy of a project")
     sandbox_sub = sandbox.add_subparsers(dest="sandbox_command", required=True, metavar="ACTION")
@@ -398,7 +398,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="[factory] %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per model call
+    for name in ("httpx", "httpx2"):  # HTTP clients log one line per model call
+        logging.getLogger(name).setLevel(logging.WARNING)
     logging.getLogger("langchain_openai").setLevel(logging.ERROR)
     for handler in logging.getLogger().handlers:
         handler.addFilter(RedactFilter())

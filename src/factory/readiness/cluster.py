@@ -170,7 +170,7 @@ def open_cluster(spec: ReadinessSpec, keep_as: str | None = None) -> Iterator[K3
             docker(["rm", "--force", "--volumes", name], check=False)
 
 
-def clean() -> int:
+def prune_clusters() -> int:
     """Remove every cluster this tool made, kept ones too. Returns how many."""
     found = docker(["ps", "-aq", "--filter", f"label={LABEL}"]).stdout.decode().split()
     if found:

@@ -41,4 +41,4 @@ This one proves every task fails as shipped and passes with its fix.
 uv run factory readiness run --root examples/practice-app
 ```
 
-Add `--only steady-load` for one probe, and `--keep` to reuse the cluster (`uv run factory readiness clean` removes it). The probes check that the service holds up, not that prices are right: the planted bugs are for the tasks above.
+Add `--only steady-load` for one probe, and `--keep` to reuse the cluster (`uv run factory readiness prune` removes it). The probes check that the service holds up, not that prices are right: the planted bugs are for the tasks above.

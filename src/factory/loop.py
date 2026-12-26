@@ -12,7 +12,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from factory.checks import run_checks_in
@@ -126,7 +126,7 @@ def find_problems(spec: LoopSpec, result: WorkerResult, report: CheckReport) -> 
 
 def protected_changes(diff: str, patterns: Sequence[str]) -> list[str]:
     paths = [f.path for f in changed_files(diff.encode("utf-8"))]
-    return [path for path in paths if any(fnmatch(path, pattern) for pattern in patterns)]
+    return [path for path in paths if any(fnmatchcase(path, pattern) for pattern in patterns)]
 
 
 def fingerprint(findings: Sequence[str]) -> str:
