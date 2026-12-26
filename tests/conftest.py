@@ -3,9 +3,15 @@ import shutil
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from factory.sandbox.docker import docker_ready
 from factory.secrets.gcp import gcp_ready
+
+# A busy machine is not a bug: property tests judge answers, not how long one example took.
+settings.register_profile("factory", deadline=None)
+settings.load_profile("factory")
+
 
 REPO = Path(__file__).resolve().parents[1]
 PRACTICE_APP = REPO / "examples" / "practice-app"

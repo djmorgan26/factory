@@ -12,7 +12,7 @@ import logging
 import math
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +38,7 @@ READINESS_DIR = Path(".factory") / "readiness"
 MAX_FILES_BYTES = 900_000  # a ConfigMap holds at most 1 MiB
 POD_START_S = 120
 SETTLE_S = 2  # a service's address list follows a rollout a moment later
+IMAGE_LINE = re.compile(r"""^[\s-]*"?image"?:\s*["']?([^\s"'#,}]+)""", re.MULTILINE)
 METRICS = re.compile(r"factory-metrics (\{.*?\})")
 # How to break the app for each kind of probe, and how a person would describe it.
 SABOTAGE = {
@@ -91,7 +92,7 @@ def run_readiness(
     try:
         with open_cluster(spec, keep_as=slug(config.project.name) if keep else None) as cluster:
             extra = [spec.sabotage_image] if sabotage else []
-            for name in dict.fromkeys([image, *(p.image or image for p in probes), *extra]):
+            for name in dict.fromkeys([*(p.image or image for p in probes), *extra]):
                 cluster.load_image(name)
             run = Run(cluster, spec, image, sabotage)
             run.deploy(root)
@@ -163,6 +164,9 @@ class Run:
         self.replicas = app["spec"].get("replicas", 1)
         for obj in objects:
             obj["metadata"].pop("namespace", None)
+        for container in containers(objects):
+            self.cluster.load_image(container["image"])
+            container["imagePullPolicy"] = "Never"
         body = {"apiVersion": "v1", "kind": "List", "items": objects}
         self.must("apply", "-f", "-", stdin=json.dumps(body))
         problem = self.settle()
@@ -170,9 +174,7 @@ class Run:
             raise ClusterError(f"the app did not start: {problem}")
 
     def manifests(self, folder: Path) -> list[dict]:
-        files = sorted(p for p in folder.glob("*") if p.suffix in (".yaml", ".yml", ".json"))
-        if not files:
-            raise ConfigError(f"no Kubernetes manifests in {folder}")
+        files = manifest_files(folder)
         convert = ["create", "--dry-run=client", "--validate=false", "-o", "json", "-f", "-"]
         found = [self.cluster.must(convert, stdin=f.read_text(encoding="utf-8")) for f in files]
         return [obj for text in found for obj in read_objects(text)]
@@ -427,6 +429,45 @@ def read_objects(text: str) -> list[dict]:
         obj, at = decoder.raw_decode(text, at)
         objects += obj["items"] if obj["kind"] == "List" else [obj]
     return objects
+
+
+def containers(value: object) -> Iterator[dict]:
+    """Every container in any kind of workload, however deep its pod template sits."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key in ("containers", "initContainers"):
+                yield from inner or []
+            else:
+                yield from containers(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from containers(inner)
+
+
+def images(root: Path, config: ProjectConfig) -> dict[str, str]:
+    """Every image a run needs and what for, so a security team can approve them first."""
+    spec = config.readiness
+    if spec is None:
+        raise ConfigError("factory.toml has no [readiness] section; `factory init` shows one")
+    found = {spec.cluster_image: "the cluster"}
+    found |= dict.fromkeys(spec.system_images, "the cluster")
+    if spec.image:
+        found[spec.image] = "the app"
+    for path in manifest_files(root / spec.manifests) if spec.manifests else []:
+        for name in IMAGE_LINE.findall(path.read_text(encoding="utf-8")):
+            found.setdefault(name, f"{path.name} (the app's own is replaced by your build)")
+    for probe in spec.probes:
+        if probe.image:
+            found.setdefault(probe.image, f"probe {probe.name}")
+    found.setdefault(spec.sabotage_image, "--sabotage")
+    return found
+
+
+def manifest_files(folder: Path) -> list[Path]:
+    files = sorted(p for p in folder.glob("*") if p.suffix in (".yaml", ".yml", ".json"))
+    if not files:
+        raise ConfigError(f"no Kubernetes manifests in {folder}")
+    return files
 
 
 def inside_only() -> dict:
