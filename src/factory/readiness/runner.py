@@ -26,6 +26,7 @@ from factory.checks.summarize import summarize
 from factory.config import (
     ClimbSpec,
     ConfigError,
+    FaultSpec,
     ProbeSpec,
     ProjectConfig,
     ReadinessSpec,
@@ -35,15 +36,15 @@ from factory.contracts import CheckReport, CheckResult
 from factory.evidence.recorder import new_run_id
 from factory.readiness import evidence, image_scan
 from factory.readiness import report as reports
-from factory.readiness.cluster import ClusterError, K3sCluster, docker, fetch, open_cluster
+from factory.readiness.cluster import Cluster, ClusterError, docker, fetch, open_cluster
 from factory.readiness.compare import compare, load_baseline
+from factory.readiness.existing import GUARD, use_existing
 from factory.readiness.growth import Reading, judge_growth
 from factory.sandbox.docker import ca_bundle
 from factory.secrets import open_store, redaction
 
 log = logging.getLogger(__name__)
 
-NAMESPACE = "factory-readiness"
 PROBE_LABEL = "factory-probe"
 FILES = "probe-files"
 OUR_FILES = "factory-files"
@@ -52,6 +53,7 @@ SABOTEUR = "factory-saboteur"
 READINESS_DIR = Path(".factory") / "readiness"
 MAX_FILES_BYTES = 900_000  # a ConfigMap holds at most 1 MiB
 POD_START_S = 120
+GUARD_S = 60  # how long the safety check may take once it runs
 READ_EVERY_S = 5  # Kubernetes itself measures every 10 to 15 seconds
 MOST_FINDINGS = 25
 SETTLE_S = 2  # a service's address list follows a rollout a moment later
@@ -139,7 +141,7 @@ def run_readiness(
             outcomes |= run_in_cluster(root, config, in_cluster, image, keep, sabotage, secrets)
         app = evidence.image_descriptor(image)
         used = [p.image for p in probes if p.image]
-        used += [spec.cluster_image] if in_cluster else []
+        used += [spec.cluster_image] if in_cluster and not spec.existing else []
         tools = [evidence.image_descriptor(name) for name in dict.fromkeys(used)]
     finally:
         if spec.image is None:  # the build cache keeps the next build quick
@@ -173,11 +175,22 @@ def run_in_cluster(
     secrets: Sequence[dict],
 ) -> dict[str, tuple[CheckResult, dict[str, bytes]]]:
     spec = config.readiness
-    with open_cluster(spec, keep_as=slug(config.project.name) if keep else None) as cluster:
+    if spec.existing:
+        if keep:
+            raise ConfigError("--keep is for the local cluster; a shared one is always cleaned up")
+        opened = use_existing(spec)
+    else:
+        opened = open_cluster(spec, keep_as=slug(config.project.name) if keep else None)
+    with opened as cluster:
         extra = [spec.sabotage_image] if sabotage or any(p.dependency for p in probes) else []
-        for name in dict.fromkeys([*(p.image or image for p in probes), *extra]):
-            cluster.load_image(name)
-        run = Run(cluster, spec, image, sabotage, secrets)
+        if cluster.shared:
+            extra.append(spec.sabotage_image)
+            for probe in probes:
+                for fault in (f for f in probe.faults if f.kubectl):
+                    cluster.check_fault(kubectl_of(fault, probe, spec))
+        names = dict.fromkeys([*(p.image or image for p in probes), *extra])
+        there = {name: cluster.load_image(name) for name in names}
+        run = Run(cluster, spec, image, sabotage, secrets, there)
         run.deploy(root)
         return {p.name: run.probe(p) for p in probes}
 
@@ -297,32 +310,39 @@ class Run:
 
     def __init__(
         self,
-        cluster: K3sCluster,
+        cluster: Cluster,
         spec: ReadinessSpec,
         image: str,
         sabotage: bool = False,
         secrets: Sequence[dict] = (),
+        names: Mapping[str, str] | None = None,
     ) -> None:
         self.cluster, self.spec, self.image, self.sabotage = cluster, spec, image, sabotage
         self.secrets = secrets
+        self.names = dict(names or {})  # what the cluster calls each image
         self.replicas = 0
 
     def kubectl(self, *args: str, **options) -> tuple[int, str]:
-        return self.cluster.kubectl(["-n", NAMESPACE, *args], **options)
+        return self.cluster.kubectl(["-n", self.cluster.namespace, *args], **options)
 
     def must(self, *args: str, **options) -> str:
-        return self.cluster.must(["-n", NAMESPACE, *args], **options)
+        return self.cluster.must(["-n", self.cluster.namespace, *args], **options)
 
     def deploy(self, root: Path) -> None:
         spec = self.spec
-        self.cluster.must(["delete", "namespace", NAMESPACE, "--ignore-not-found"], timeout=120)
-        self.cluster.apply(
-            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": NAMESPACE}},
+        if not self.cluster.shared:
+            name = self.cluster.namespace
+            self.cluster.must(["delete", "namespace", name, "--ignore-not-found"], timeout=120)
+            self.cluster.must(["create", "namespace", name])
+        self.apply(
             inside_only(),
             probe_files(root / spec.files if spec.files else None),
             probe_files(OUR_FILES_DIR, OUR_FILES),
-            *self.secrets,
         )
+        if self.cluster.shared:  # shown before the app, its secrets or any probe gets there
+            self.prove_safe()
+        if self.secrets:
+            self.apply(*self.secrets)
         if not spec.is_service:
             return
         objects = self.manifests(root / spec.manifests) if spec.manifests else service(spec)
@@ -334,18 +354,57 @@ class Run:
         self.replicas = app["spec"].get("replicas", 1)
         for obj in objects:
             obj["metadata"].pop("namespace", None)
+        if self.cluster.shared:
+            self.cluster.check_objects(objects)
         for container in containers(objects):
             if container["image"] == placeholder:  # workers and jobs often share the app's image
                 container["image"] = self.image
-            self.cluster.load_image(container["image"])
-            container["imagePullPolicy"] = "Never"
-        body = {"apiVersion": "v1", "kind": "List", "items": objects}
-        self.must("apply", "-f", "-", stdin=json.dumps(body))
+            name = container["image"]
+            if name not in self.names:
+                self.names[name] = self.cluster.load_image(name)
+            container["image"] = self.names[name]
+            container["imagePullPolicy"] = self.cluster.pull_policy
+        self.apply(*objects)
         others = [o for o in objects if o["kind"] in ("Deployment", "StatefulSet") and o is not app]
         for name in [f"{o['kind'].lower()}/{o['metadata']['name']}" for o in others]:
             self.wait_for(name)
         self.wait_for(f"deployment/{spec.app}")
         time.sleep(SETTLE_S)
+
+    def apply(self, *objects: dict) -> None:
+        body = {"apiVersion": "v1", "kind": "List", "items": list(objects)}
+        self.must("apply", "-f", "-", stdin=json.dumps(body))
+
+    def start_pod(self, pod: dict) -> None:
+        """Start one of our own pods, with what this cluster needs filled in."""
+        spec = pod["spec"]
+        if self.cluster.shared and pod["metadata"]["name"] != GUARD:
+            volumes = spec["containers"][0]["volumeMounts"]
+            guard = self.cluster.guard(self.spec.sabotage_image)
+            spec["initContainers"] = [{**guard, "volumeMounts": volumes}]
+        for container in containers(spec):
+            container["image"] = self.names.get(container["image"], container["image"])
+            container["imagePullPolicy"] = self.cluster.pull_policy
+        self.apply(pod)
+
+    def prove_safe(self) -> None:
+        """Refuse a cluster that would let a test out of its namespace or ignore CPU limits."""
+        limits = {"cpu": "200m", "memory": "64Mi"}
+        guard = self.cluster.guard(self.spec.sabotage_image)
+        command = [*guard["command"], "--cpu"]
+        given = {"image": guard["image"], "command": command, "resources": {"limits": limits}}
+        self.start_pod(_pod(GUARD, {"app": GUARD}, given))
+        deadline = time.monotonic() + POD_START_S + GUARD_S
+        while time.monotonic() < deadline:
+            state = pod_state(self.must("get", "pod", GUARD, "-o", "json"))
+            if "terminated" in state:
+                said = self.must("logs", GUARD).strip()
+                if state["terminated"]["exitCode"] != 0:
+                    raise ClusterError(f"nothing was tested in this cluster: {said}")
+                log.info("the cluster holds tests in and enforces CPU limits: %s", said)
+                return self.must("delete", "pod", GUARD, "--wait=false") and None
+            time.sleep(1)
+        raise ClusterError(f"the safety check did not finish: {json.dumps(state)}")
 
     def manifests(self, folder: Path) -> list[dict]:
         files = manifest_files(folder)
@@ -438,8 +497,8 @@ class Run:
         others = ports if raw else [p for p in ports if p != port]
         command = ["python", "/factory/saboteur.py", behind, fault, "--raw", *map(str, others)]
         self.must("delete", "pod", pod, "--ignore-not-found", "--grace-period=0", "--force")
-        self.cluster.apply(
-            _service(behind, real["spec"]["selector"], _ports(real)),
+        self.apply(_service(behind, real["spec"]["selector"], _ports(real)))
+        self.start_pod(
             _pod(
                 pod,
                 {"app": pod},
@@ -558,10 +617,11 @@ class Run:
         nodes = {p["spec"]["nodeName"] for p in pods if p["spec"].get("nodeName")}
         names = {p["metadata"]["name"] for p in pods}
         use = {}
+        space = self.cluster.namespace
         for node in nodes:
             path = f"/api/v1/nodes/{node}/proxy/stats/summary"
             for pod in json.loads(self.must("get", "--raw", path))["pods"]:
-                if pod["podRef"]["name"] in names and pod["podRef"]["namespace"] == NAMESPACE:
+                if pod["podRef"]["name"] in names and pod["podRef"]["namespace"] == space:
                     parts = pod.get("containers") or []
                     memory = sum(c.get("memory", {}).get("rssBytes", 0) for c in parts)
                     cpu = sum(c.get("cpu", {}).get("usageNanoCores", 0) for c in parts)
@@ -578,7 +638,7 @@ class Run:
     def run(self, probe: ProbeSpec, name: str) -> Outcome:
         """Run the probe to its end, causing its faults on time."""
         self.must("delete", "pod", name, "--ignore-not-found")
-        self.cluster.apply(probe_pod(self.spec, probe, name, self.image))
+        self.start_pod(probe_pod(self.spec, probe, name, self.image))
         faults = sorted(probe.faults, key=lambda f: f.at_s)
         notes: list[str] = []
         began, created = None, time.monotonic()
@@ -623,9 +683,7 @@ class Run:
                         command = ["exec", DEPENDENCY_SABOTEUR, "--", "sh", "-c", set_fault]
                         words = f"{probe.dependency} is now {fault.dependency}"
                     else:
-                        command = [
-                            fill(a, {**probe.env, "app": self.spec.app}) for a in fault.kubectl
-                        ]
+                        command = kubectl_of(fault, probe, self.spec)
                         words = f"kubectl {' '.join(command)}"
                     code, output = self.kubectl(*command)
                     notes.append(f"[{now - began:.0f}s] {words}: {output.strip()}")
@@ -696,7 +754,7 @@ def read_secrets(root: Path, config: ProjectConfig) -> list[dict]:
         {
             "apiVersion": "v1",
             "kind": "Secret",
-            "metadata": {"name": name, "namespace": NAMESPACE},
+            "metadata": {"name": name},
             "stringData": data,
         }
         for name, data in ((APP_SECRETS, value), (SIGN_IN, sign_in))
@@ -720,7 +778,7 @@ def _service(name: str, selector: dict, ports: list[dict]) -> dict:
     return {
         "apiVersion": "v1",
         "kind": "Service",
-        "metadata": {"name": name, "namespace": NAMESPACE},
+        "metadata": {"name": name},
         "spec": {"selector": selector, "ports": ports},
     }
 
@@ -731,14 +789,13 @@ def _pod(name: str, labels: dict, container: dict) -> dict:
     return {
         "apiVersion": "v1",
         "kind": "Pod",
-        "metadata": {"name": name, "namespace": NAMESPACE, "labels": labels},
+        "metadata": {"name": name, "labels": labels},
         "spec": {
             "restartPolicy": "Never",
             "automountServiceAccountToken": False,
             "containers": [
                 {
                     "name": "main",
-                    "imagePullPolicy": "Never",  # copied in already; nothing is fetched
                     "securityContext": {
                         "allowPrivilegeEscalation": False,
                         "capabilities": {"drop": ["ALL"]},
@@ -798,8 +855,11 @@ def images(root: Path, config: ProjectConfig) -> dict[str, str]:
     spec = config.readiness
     if spec is None:
         raise ConfigError("factory.toml has no [readiness] section; `factory init` shows one")
-    found = {spec.cluster_image: "the cluster"}
-    found |= dict.fromkeys(spec.system_images, "the cluster")
+    found = {}
+    if spec.existing:
+        found[spec.sabotage_image] = "the safety check, and --sabotage"
+    else:
+        found = dict.fromkeys([spec.cluster_image, *spec.system_images], "the cluster")
     if spec.image:
         found[spec.image] = "the app"
     for path in manifest_files(root / spec.manifests) if spec.manifests else []:
@@ -820,15 +880,20 @@ def manifest_files(folder: Path) -> list[Path]:
 
 
 def inside_only() -> dict:
-    """Load and attack tools can reach pods in this cluster and nothing else, ever."""
+    """Load and attack tools can reach pods in their own namespace and nothing else, ever.
+    Looking up names is the exception, on the ports that clusters use for it."""
+    names = [{"port": p, "protocol": kind} for p in (53, 5353) for kind in ("UDP", "TCP")]
     return {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
-        "metadata": {"name": "inside-only", "namespace": NAMESPACE},
+        "metadata": {"name": "inside-only"},
         "spec": {
             "podSelector": {},
             "policyTypes": ["Egress"],
-            "egress": [{"to": [{"namespaceSelector": {}}]}],
+            "egress": [
+                {"to": [{"podSelector": {}}]},  # this namespace
+                {"to": [{"namespaceSelector": {}}], "ports": names},
+            ],
         },
     }
 
@@ -843,7 +908,7 @@ def probe_files(folder: Path | None, name: str = FILES) -> dict:
     return {
         "apiVersion": "v1",
         "kind": "ConfigMap",
-        "metadata": {"name": name, "namespace": NAMESPACE},
+        "metadata": {"name": name},
         "data": data,
     }
 
@@ -887,6 +952,11 @@ def fill(text: str, known: Mapping[str, str]) -> str:
     for _ in range(2):
         text = re.sub(r"\{(\w+)\}", lambda m: known.get(m[1], m[0]), text)
     return text
+
+
+def kubectl_of(fault: FaultSpec, probe: ProbeSpec, spec: ReadinessSpec) -> list[str]:
+    known = {**probe.env, "app": spec.app}
+    return [fill(arg, known) for arg in fault.kubectl]
 
 
 def read_files(output: str) -> tuple[dict[str, bytes], str]:

@@ -149,10 +149,12 @@ image = "python:3.13-slim"
 command = ["python", "/factory/work.py"]
 env = { WORKER = "{app}", SEND_PATH = "/jobs", SEND_BODY = '{"id": "{id}"}', SEEN_PATH = "/jobs/handled", RATE = "20", DURATION_S = "30", SETTLE_S = "30", MAY_REPEAT = "false" }
 faults = [
-    { at_s = 6, kubectl = ["rollout", "restart", "deployment/{WORKER}"] },
-    { at_s = 14, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
-    { at_s = 20, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
-    { at_s = 26, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+    # Kills come first. After a polite restart, old workers may carry on for 30 seconds, out of
+    # reach of a kill, and hide what the new ones lose.
+    { at_s = 6, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+    { at_s = 12, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+    { at_s = 18, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+    { at_s = 24, kubectl = ["rollout", "restart", "deployment/{WORKER}"] },
 ]
 
 [private-data]

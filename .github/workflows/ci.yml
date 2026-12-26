@@ -98,6 +98,8 @@ jobs:
             run: uv run pytest -q tests/test_readiness_orders.py -k "not depend and not breaking and not climb and not long_run"
           - name: browser, queue, gRPC and WebSocket
             run: uv run pytest -q tests/test_readiness_desk.py
+          - name: a cluster others use, and Jenkins
+            run: uv run pytest -q tests/test_readiness_existing.py tests/test_release.py
           - name: tests that notice nothing
             run: uv run pytest -q tests/test_sabotage.py
           - name: breaking point and leaks

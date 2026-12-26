@@ -1,0 +1,23 @@
+# Readiness tests, with the result on the run's Tests page.
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+jobs:
+  - job: readiness
+    timeoutInMinutes: "45"
+    steps:
+      - script: pipx install uv
+        displayName: Install uv
+      - script: uvx --from git+https://github.com/djmorgan26/factory@v0.1.0 factory readiness run
+        displayName: Readiness tests
+      - task: PublishTestResults@2
+        condition: always()
+        inputs:
+          testResultsFormat: JUnit
+          testResultsFiles: .factory/readiness/*/junit.xml
+      - publish: .factory/readiness
+        condition: always()
+        artifact: readiness

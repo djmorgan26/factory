@@ -54,14 +54,20 @@ This breaks each line you changed, one small way at a time, in a sandbox, and li
 
 ### Test any app
 
-Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. You need Docker, not Kubernetes knowledge. In your own project:
+Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. You need Docker, not Kubernetes knowledge. With [uv](https://docs.astral.sh/uv) on macOS, Linux or Windows:
 
 ```bash
-uvx --from git+https://github.com/djmorgan26/factory factory init
+uv tool install git+https://github.com/djmorgan26/factory@v0.1.0
+```
+
+Then, in your own project:
+
+```bash
+factory init
 ```
 
 ```bash
-uvx --from git+https://github.com/djmorgan26/factory factory readiness run
+factory readiness run
 ```
 
 `init` finds your lint and test commands and your Dockerfile's port, and writes a `factory.toml` you can change. To test something already built, name it: `factory init --image nginx:1.29-alpine --port 80`.
@@ -91,10 +97,18 @@ On GitHub Actions, two steps run it on every pull request, show the result on th
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: djmorgan26/factory@main # better: a commit you have reviewed
+- uses: djmorgan26/factory@v0.1.0 # better: a commit you have reviewed
 ```
 
-Any other CI system with Docker can run `factory readiness run` and read `.factory/readiness/*/junit.xml`.
+For [GitLab CI](examples/ci/.gitlab-ci.yml), [Jenkins](examples/ci/Jenkinsfile) and [Azure Pipelines](examples/ci/azure-pipelines.yml), copy the file. Any other CI system with Docker can run `factory readiness run` and read `.factory/readiness/*/junit.xml`.
+
+Where privileged containers are forbidden, use a cluster your team already has. Every run gets its own namespace there, which is removed afterwards. Before any probe starts, it must be shown that pods cannot reach out of it and that CPU limits hold; otherwise nothing runs. Heavy load can still slow neighbors on the same nodes, so choose a test cluster.
+
+```toml
+[readiness.existing]
+context = "team-tests" # its name in kubeconfig; never guessed
+registry = "registry.example.com/readiness" # you can push, it can pull
+```
 
 ```toml
 [readiness.users]
