@@ -25,6 +25,7 @@ from factory.secrets import redact
 log = logging.getLogger(__name__)
 
 LABEL = "factory.cluster"
+CTR = ("ctr", "--namespace", "k8s.io")
 UNUSED = ("traefik", "servicelb", "metrics-server", "gateway-api-crd")
 REGISTRIES_PATH = "etc/rancher/k3s/registries.yaml"
 # Every registry leads nowhere, so an image nobody listed fails instead of being fetched.
@@ -127,15 +128,34 @@ class K3sCluster:
         if known.returncode == 0:
             return
         log.info("copying %s into the cluster", image)
+        if self._import(image) is None:
+            return
+        # Some Docker versions (29.4 for one) save certain images without their content.
+        # Building an unchanged copy gives an archive that is complete.
+        copy = f"factory-copy:{uuid.uuid4().hex[:12]}"
+        docker(["build", "--quiet", "--tag", copy, "-"], stdin=f"FROM {image}".encode())
+        try:
+            problem = self._import(copy)
+        finally:
+            docker(["rmi", copy], check=False)
+        if problem:
+            raise ClusterError(f"could not copy {image} into the cluster: {problem}")
+        names = ["/".join(full_name(name)) for name in (copy, image)]
+        docker(["exec", self.name, *CTR, "images", "tag", "--force", *names])
+
+    def _import(self, image: str) -> str | None:
+        """Returns what went wrong, or None."""
         save = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE)
-        load = ["docker", "exec", "-i", self.name, "ctr", "--namespace", "k8s.io"]
         done = subprocess.run(
-            [*load, "images", "import", "-"], stdin=save.stdout, capture_output=True, timeout=900
+            ["docker", "exec", "-i", self.name, *CTR, "images", "import", "-"],
+            stdin=save.stdout,
+            capture_output=True,
+            timeout=900,
         )
         save.stdout.close()
-        if save.wait() != 0 or done.returncode != 0:
-            detail = done.stderr.decode("utf-8", "replace").strip()
-            raise ClusterError(f"could not copy {image} into the cluster: {detail[-1500:]}")
+        if save.wait() == 0 and done.returncode == 0:
+            return None
+        return done.stderr.decode("utf-8", "replace").strip()[-1500:] or "docker save failed"
 
     def load_system_images(self, spec: ReadinessSpec) -> None:
         """Straight after the start, so they are there when the cluster first asks for them."""
