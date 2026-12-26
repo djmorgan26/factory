@@ -56,6 +56,22 @@
           "description": "Combined stdout and stderr, trimmed to the last part",
           "title": "Output",
           "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Numbers the check measured, such as requests per second",
+          "title": "Metrics",
+          "type": "object"
+        },
+        "criteria": {
+          "description": "IDs of the acceptance criteria this check proves",
+          "items": {
+            "type": "string"
+          },
+          "title": "Criteria",
+          "type": "array"
         }
       },
       "required": [

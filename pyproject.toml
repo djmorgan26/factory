@@ -12,6 +12,10 @@ dependencies = [
 factory = "factory.cli:main"
 
 [project.optional-dependencies]
+deepagents = [
+    "deepagents>=0.7.56",
+    "langchain-openai>=1.8.11",
+]
 gcp = [
     "google-cloud-secret-manager>=2.34.0",
 ]
@@ -19,7 +23,8 @@ gcp = [
 [dependency-groups]
 dev = [
     "apm-cli==0.42.0",
-    "factory[gcp]",
+    "factory[deepagents,gcp]",
+    "hypothesis>=6.100",
     "pytest>=8.3",
     "pyyaml>=6",
     "ruff>=0.8",

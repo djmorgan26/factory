@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from factory.contracts import HandoffNote, Task
-from factory.sandbox.base import Sandbox
+from factory.sandbox.base import Sandbox, SandboxNeeds
 from factory.workers.base import WorkerOutput
 
 # Writes a file from base64 so any content survives the trip through argv.
@@ -38,8 +39,11 @@ class ScriptedWorker:
 
     steps: list[Step] = field(default_factory=list)
     name: str = "scripted"
+    needs: SandboxNeeds = field(default_factory=SandboxNeeds)
 
-    def run(self, task: Task, sandbox: Sandbox, timeout_s: float) -> WorkerOutput:
+    def run(
+        self, task: Task, sandbox: Sandbox, timeout_s: float, feedback: Sequence[str] = ()
+    ) -> WorkerOutput:
         deadline = time.monotonic() + timeout_s
         done: list[str] = []
         for step in self.steps:

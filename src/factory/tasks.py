@@ -55,13 +55,15 @@ def load_tasks(root: Path, config: ProjectConfig) -> list[TaskBundle]:
     tasks_root = root / _spec(config).dir
     bundles = []
     for folder in sorted(p for p in tasks_root.iterdir() if (p / TASK_FILE).is_file()):
-        file = folder / TASK_FILE
-        try:
-            task = Task.model_validate(tomllib.loads(file.read_text(encoding="utf-8")))
-        except (tomllib.TOMLDecodeError, ValidationError) as exc:
-            raise ConfigError(f"{file} is invalid: {exc}") from None
-        bundles.append(TaskBundle(task=task, path=folder))
+        bundles.append(TaskBundle(task=load_task_file(folder / TASK_FILE), path=folder))
     return bundles
+
+
+def load_task_file(file: Path) -> Task:
+    try:
+        return Task.model_validate(tomllib.loads(file.read_text(encoding="utf-8")))
+    except (tomllib.TOMLDecodeError, ValidationError) as exc:
+        raise ConfigError(f"{file} is invalid: {exc}") from None
 
 
 def find_task(root: Path, config: ProjectConfig, task_id: str) -> TaskBundle:

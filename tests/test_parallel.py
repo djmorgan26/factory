@@ -11,6 +11,7 @@ from conftest import PRACTICE_APP
 
 from factory.config import load_config
 from factory.contracts import TaskAttempt
+from factory.sandbox import SandboxNeeds
 from factory.tasks import find_task
 from factory.workers.parallel import Job, run_parallel
 from factory.workers.testing import Run, ScriptedWorker, Write
@@ -31,8 +32,9 @@ def solution_script(bundle) -> list[Write]:
 
 class Crashing:
     name = "crashing"
+    needs = SandboxNeeds()
 
-    def run(self, task, sandbox, timeout_s):
+    def run(self, task, sandbox, timeout_s, feedback=()):
         raise RuntimeError("adapter crashed")
 
 

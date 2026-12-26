@@ -59,6 +59,12 @@ class CheckResult(Contract):
     duration_s: float
     summary: list[str] = Field(description="The few lines needed to act on a failure")
     output: str = Field(description="Combined stdout and stderr, trimmed to the last part")
+    metrics: dict[str, float] = Field(
+        default_factory=dict, description="Numbers the check measured, such as requests per second"
+    )
+    criteria: list[str] = Field(
+        default_factory=list, description="IDs of the acceptance criteria this check proves"
+    )
 
 
 class CheckReport(Contract):
@@ -110,6 +116,9 @@ class WorkerResult(Contract):
     handoff: HandoffNote
 
 
+StopReason = Literal["passed", "max_rounds", "stuck", "budget", "error"]
+
+
 class TaskAttempt(Contract):
     """A worker's result on a task, and the checks run on its diff with the hidden tests."""
 
@@ -118,7 +127,11 @@ class TaskAttempt(Contract):
     status: CheckStatus = Field(description="pass only when the worker finished and checks pass")
     reason: str
     duration_s: float
-    result: WorkerResult
+    result: WorkerResult = Field(description="The last round's result")
+    rounds: int = Field(default=1, ge=0)
+    stop_reason: StopReason | None = None
+    run_id: str | None = Field(default=None, description="The run record with every round")
+    usage: Usage | None = Field(default=None, description="Total over all rounds")
     evaluation: CheckReport | None = Field(description="None when the diff was not evaluated")
 
 
@@ -144,6 +157,10 @@ class Round(Contract):
     number: int = Field(ge=1)
     report: CheckReport
     criteria: list[CriterionResult] = Field(default_factory=list)
+    worker_status: WorkerStatus | None = None
+    findings: list[str] = Field(
+        default_factory=list, description="What had to be fixed; fed back to the next round"
+    )
 
 
 class EgressEntry(Contract):
@@ -192,6 +209,7 @@ class RunRecord(Contract):
     ended_at: datetime | None = None
     status: RunStatus
     rounds: list[Round] = Field(default_factory=list)
+    stop_reason: StopReason | None = None
     egress: list[EgressEntry] = Field(default_factory=list)
     diff: DiffDigest | None = None
     usage: Usage | None = None
@@ -276,6 +294,38 @@ class EvidenceStatement(Contract):
         return self
 
 
+class WorkerScore(Contract):
+    """How one worker did over every task it was given."""
+
+    worker: str
+    model: str | None
+    attempts: int
+    passed: int
+    pass_rate: float
+    pass_rate_low: float = Field(description="Lower end of the 95% Wilson interval")
+    pass_rate_high: float = Field(description="Upper end of the 95% Wilson interval")
+    median_rounds: float
+    median_duration_s: float
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+
+
+class EvalReport(Contract):
+    """The same tasks given to one or more workers, graded by the same hidden tests."""
+
+    schema_version: Literal["1"] = SCHEMA_VERSION
+    eval_id: str = Field(description="Sorts by start time")
+    project: str
+    scripted: bool = Field(description="True: a fixed script stood in for the model, so scores "
+                           "prove the plumbing and say nothing about quality")  # fmt: skip
+    started_at: datetime
+    duration_s: float
+    repeat: int
+    scores: list[WorkerScore]
+    attempts: list[TaskAttempt]
+
+
 CONTRACTS: dict[str, type[Contract]] = {
     "task": Task,
     "check-report": CheckReport,
@@ -284,4 +334,5 @@ CONTRACTS: dict[str, type[Contract]] = {
     "task-attempt": TaskAttempt,
     "run-record": RunRecord,
     "evidence": EvidenceStatement,
+    "eval-report": EvalReport,
 }

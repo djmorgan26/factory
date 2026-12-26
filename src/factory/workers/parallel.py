@@ -2,9 +2,9 @@
 
 For every task:
 
-1. a fresh sandbox on a copy of the project, without the tasks folder (so no
-   hidden tests or known-good fixes), where the worker makes its changes;
-2. the worker's diff applied to a fresh staged copy that has the hidden tests;
+1. the loop (factory.loop) in a fresh sandbox without the tasks folder, so no
+   hidden tests or known-good fixes, until its result holds or a limit stops it;
+2. the final diff applied to a fresh staged copy that has the hidden tests;
 3. the project's checks run on that copy in a second sandbox, because the diff
    is code an agent wrote and never runs on the host.
 
@@ -23,9 +23,11 @@ from pathlib import Path
 from factory.checks import run_checks_in
 from factory.config import ProjectConfig
 from factory.contracts import CheckReport, HandoffNote, TaskAttempt, WorkerResult
+from factory.loop import LoopResult, run_loop
+from factory.review import Reviewer
 from factory.sandbox import open_sandbox
 from factory.tasks import TaskBundle, staged
-from factory.workers.base import Worker, run_worker
+from factory.workers.base import Worker
 
 GIT_TIMEOUT_S = 60
 
@@ -38,35 +40,45 @@ class Job:
 
 
 def run_parallel(
-    root: Path, config: ProjectConfig, jobs: Sequence[Job], max_parallel: int | None = None
+    root: Path,
+    config: ProjectConfig,
+    jobs: Sequence[Job],
+    max_parallel: int | None = None,
+    reviewer: Reviewer | None = None,
 ) -> list[TaskAttempt]:
     """Run every job, at most `[workers] max_parallel` at a time. Results keep job order."""
     limit = max_parallel or config.workers.max_parallel
     with ThreadPoolExecutor(max_workers=limit, thread_name_prefix="factory-worker") as pool:
-        futures = [pool.submit(run_job, root, config, job) for job in jobs]
+        futures = [pool.submit(run_job, root, config, job, reviewer) for job in jobs]
         return [future.result() for future in futures]
 
 
-def run_job(root: Path, config: ProjectConfig, job: Job) -> TaskAttempt:
+def run_job(
+    root: Path, config: ProjectConfig, job: Job, reviewer: Reviewer | None = None
+) -> TaskAttempt:
     task = job.bundle.task
-    timeout = job.timeout_s or config.workers.timeout_s
     start = time.monotonic()
 
+    loop: LoopResult | None = None
+
     def attempt(status, reason, result, evaluation=None) -> TaskAttempt:
+        record = loop.record if loop else None
         return TaskAttempt(
             task_id=task.id,
             status=status,
             reason=reason,
             duration_s=round(time.monotonic() - start, 3),
             result=result,
+            rounds=len(record.rounds) if record else 0,
+            stop_reason=record.stop_reason if record else "error",
+            run_id=record.run_id if record else None,
+            usage=record.usage if record else None,
             evaluation=evaluation,
         )
 
-    # Hidden tests and known-good fixes never enter a worker's sandbox.
-    exclude = [f"/{config.tasks.dir}"] if config.tasks else []
     try:
-        with open_sandbox(root, config.sandbox, exclude) as sandbox:
-            result = run_worker(job.worker, task, sandbox, timeout)
+        loop = run_loop(root, config, task, job.worker, reviewer=reviewer, timeout_s=job.timeout_s)
+        result = loop.result
     except Exception as exc:
         return attempt("error", f"sandbox failed: {exc}", _broken(job, exc))
 

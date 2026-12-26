@@ -27,11 +27,16 @@ VENDOR_SDKS = (
     "claude_code_sdk",
     "langchain_anthropic",
     "langchain_openai",
+    "langchain",
+    "langchain_core",
+    "langgraph",
+    "deepagents",
 )
 
 # Files (relative to src/) allowed to import a vendor SDK, and only inside functions.
 ADAPTERS = {
     "factory/secrets/gcp.py",
+    "factory/workers/deep_agents.py",
 }
 
 

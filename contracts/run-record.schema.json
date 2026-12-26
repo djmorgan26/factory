@@ -143,6 +143,22 @@
           "description": "Combined stdout and stderr, trimmed to the last part",
           "title": "Output",
           "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Numbers the check measured, such as requests per second",
+          "title": "Metrics",
+          "type": "object"
+        },
+        "criteria": {
+          "description": "IDs of the acceptance criteria this check proves",
+          "items": {
+            "type": "string"
+          },
+          "title": "Criteria",
+          "type": "array"
         }
       },
       "required": [
@@ -302,6 +318,32 @@
             "$ref": "#/$defs/CriterionResult"
           },
           "title": "Criteria",
+          "type": "array"
+        },
+        "worker_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "done",
+                "failed",
+                "timeout",
+                "error"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Worker Status"
+        },
+        "findings": {
+          "description": "What had to be fixed; fed back to the next round",
+          "items": {
+            "type": "string"
+          },
+          "title": "Findings",
           "type": "array"
         }
       },
@@ -533,6 +575,25 @@
       },
       "title": "Rounds",
       "type": "array"
+    },
+    "stop_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "passed",
+            "max_rounds",
+            "stuck",
+            "budget",
+            "error"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stop Reason"
     },
     "egress": {
       "items": {

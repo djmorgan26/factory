@@ -1,0 +1,574 @@
+{
+  "$defs": {
+    "CheckReport": {
+      "additionalProperties": false,
+      "description": "Every check run against one subject (a repo, or a task's staged copy).",
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "number"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "title": "Results",
+          "type": "array"
+        }
+      },
+      "required": [
+        "subject",
+        "status",
+        "started_at",
+        "duration_s",
+        "results"
+      ],
+      "title": "CheckReport",
+      "type": "object"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "description": "The outcome of one check, shaped so a person or a worker can act on it.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Command",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "error",
+            "timeout"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exit Code"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "number"
+        },
+        "summary": {
+          "description": "The few lines needed to act on a failure",
+          "items": {
+            "type": "string"
+          },
+          "title": "Summary",
+          "type": "array"
+        },
+        "output": {
+          "description": "Combined stdout and stderr, trimmed to the last part",
+          "title": "Output",
+          "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Numbers the check measured, such as requests per second",
+          "title": "Metrics",
+          "type": "object"
+        },
+        "criteria": {
+          "description": "IDs of the acceptance criteria this check proves",
+          "items": {
+            "type": "string"
+          },
+          "title": "Criteria",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "command",
+        "status",
+        "exit_code",
+        "duration_s",
+        "summary",
+        "output"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "HandoffNote": {
+      "additionalProperties": false,
+      "description": "What the next person or agent needs to pick the work up.",
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "what_changed": {
+          "items": {
+            "type": "string"
+          },
+          "title": "What Changed",
+          "type": "array"
+        },
+        "what_is_left": {
+          "items": {
+            "type": "string"
+          },
+          "title": "What Is Left",
+          "type": "array"
+        },
+        "risks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Risks",
+          "type": "array"
+        },
+        "next_step": {
+          "title": "Next Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what_changed",
+        "what_is_left",
+        "risks",
+        "next_step"
+      ],
+      "title": "HandoffNote",
+      "type": "object"
+    },
+    "TaskAttempt": {
+      "additionalProperties": false,
+      "description": "A worker's result on a task, and the checks run on its diff with the hidden tests.",
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "status": {
+          "description": "pass only when the worker finished and checks pass",
+          "enum": [
+            "pass",
+            "fail",
+            "error",
+            "timeout"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "number"
+        },
+        "result": {
+          "$ref": "#/$defs/WorkerResult",
+          "description": "The last round's result"
+        },
+        "rounds": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Rounds",
+          "type": "integer"
+        },
+        "stop_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "passed",
+                "max_rounds",
+                "stuck",
+                "budget",
+                "error"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop Reason"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The run record with every round",
+          "title": "Run Id"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Total over all rounds"
+        },
+        "evaluation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None when the diff was not evaluated"
+        }
+      },
+      "required": [
+        "task_id",
+        "status",
+        "reason",
+        "duration_s",
+        "result",
+        "evaluation"
+      ],
+      "title": "TaskAttempt",
+      "type": "object"
+    },
+    "Usage": {
+      "additionalProperties": false,
+      "description": "Tokens and cost, when known. None means the adapter could not tell, not zero.",
+      "properties": {
+        "input_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Tokens"
+        },
+        "output_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Tokens"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd"
+        }
+      },
+      "title": "Usage",
+      "type": "object"
+    },
+    "WorkerResult": {
+      "additionalProperties": false,
+      "description": "One worker's attempt at a task. The diff and duration are measured by the harness.",
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "worker": {
+          "title": "Worker",
+          "type": "string"
+        },
+        "status": {
+          "description": "done: finished; failed: gave up or a step failed; timeout: hit its limit; error: the worker or its sandbox broke",
+          "enum": [
+            "done",
+            "failed",
+            "timeout",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "diff": {
+          "description": "Changes made in the sandbox, as a git diff",
+          "title": "Diff",
+          "type": "string"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "number"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "handoff": {
+          "$ref": "#/$defs/HandoffNote"
+        }
+      },
+      "required": [
+        "task_id",
+        "worker",
+        "status",
+        "summary",
+        "diff",
+        "duration_s",
+        "handoff"
+      ],
+      "title": "WorkerResult",
+      "type": "object"
+    },
+    "WorkerScore": {
+      "additionalProperties": false,
+      "description": "How one worker did over every task it was given.",
+      "properties": {
+        "worker": {
+          "title": "Worker",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "attempts": {
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "integer"
+        },
+        "pass_rate": {
+          "title": "Pass Rate",
+          "type": "number"
+        },
+        "pass_rate_low": {
+          "description": "Lower end of the 95% Wilson interval",
+          "title": "Pass Rate Low",
+          "type": "number"
+        },
+        "pass_rate_high": {
+          "description": "Upper end of the 95% Wilson interval",
+          "title": "Pass Rate High",
+          "type": "number"
+        },
+        "median_rounds": {
+          "title": "Median Rounds",
+          "type": "number"
+        },
+        "median_duration_s": {
+          "title": "Median Duration S",
+          "type": "number"
+        },
+        "input_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Input Tokens"
+        },
+        "output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Tokens"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Usd"
+        }
+      },
+      "required": [
+        "worker",
+        "model",
+        "attempts",
+        "passed",
+        "pass_rate",
+        "pass_rate_low",
+        "pass_rate_high",
+        "median_rounds",
+        "median_duration_s",
+        "input_tokens",
+        "output_tokens",
+        "cost_usd"
+      ],
+      "title": "WorkerScore",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The same tasks given to one or more workers, graded by the same hidden tests.",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "eval_id": {
+      "description": "Sorts by start time",
+      "title": "Eval Id",
+      "type": "string"
+    },
+    "project": {
+      "title": "Project",
+      "type": "string"
+    },
+    "scripted": {
+      "description": "True: a fixed script stood in for the model, so scores prove the plumbing and say nothing about quality",
+      "title": "Scripted",
+      "type": "boolean"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "duration_s": {
+      "title": "Duration S",
+      "type": "number"
+    },
+    "repeat": {
+      "title": "Repeat",
+      "type": "integer"
+    },
+    "scores": {
+      "items": {
+        "$ref": "#/$defs/WorkerScore"
+      },
+      "title": "Scores",
+      "type": "array"
+    },
+    "attempts": {
+      "items": {
+        "$ref": "#/$defs/TaskAttempt"
+      },
+      "title": "Attempts",
+      "type": "array"
+    }
+  },
+  "required": [
+    "eval_id",
+    "project",
+    "scripted",
+    "started_at",
+    "duration_s",
+    "repeat",
+    "scores",
+    "attempts"
+  ],
+  "title": "EvalReport",
+  "type": "object"
+}
