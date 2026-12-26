@@ -69,6 +69,9 @@ uvx --from git+https://github.com/djmorgan26/factory factory readiness run
 - **Apps with sign-in:** name a test user once, and any probe can be that user. `private-data` checks that one user cannot read another's data. Values come from the secret store and never appear in config, logs or reports.
 - **Broken dependencies:** `slow-dependency`, `broken-dependency` and `missing-dependency` show what callers see when a database or another service fails, and whether the app recovers by itself.
 - **Worse than before:** `--against last`, or a saved `report.json`, fails a number that got much worse even if it still meets its limit. Compare runs from the same kind of machine.
+- **What is in the image:** `image-contents` finds known vulnerabilities, secrets and unwanted licenses, needs no cluster, and saves a parts list (SBOM). To live with a finding for now, give a reason and an end date.
+- **Breaking point:** `breaking-point` raises the rate until the app fails, and works out how many replicas a target rate would need.
+- **Slow leaks:** `long-run` fails when a replica keeps using more memory or CPU.
 - **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
 
 - **Company registries:** `factory readiness images` lists every image a run needs. To pull them from your own registry, add `mirrors = { "docker.io" = "registry.example.com/dockerhub" }`; Docker's own sign-in is used.
@@ -118,3 +121,7 @@ uv run factory secrets check
 | [docs/workflow.md](docs/workflow.md) | How work is tracked: issues, pull requests, links and history |
 | [AGENTS.md](AGENTS.md) | Rules every agent follows in this repo |
 | [docs/context.md](docs/context.md) | Where agent guidance lives: instructions, skills, agents, hooks, and how APM manages them |
+
+## License
+
+[Apache-2.0](LICENSE): use it, change it and ship it, also at work.

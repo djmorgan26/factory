@@ -76,9 +76,11 @@ jobs:
           - name: probes notice a sabotaged app
             run: uv run factory readiness run --sabotage --verbose --root examples/practice-app
           - name: projects that are not services
-            run: uv run pytest -q tests/test_readiness_cluster.py
+            run: uv run pytest -q tests/test_readiness_cluster.py tests/test_readiness_image.py
           - name: sign-in
-            run: uv run pytest -q tests/test_readiness_orders.py -k "not depend"
+            run: uv run pytest -q tests/test_readiness_orders.py -k "not depend and not breaking and not climb and not long_run"
+          - name: breaking point and leaks
+            run: uv run pytest -q tests/test_readiness_orders.py -k "breaking or climb or long_run"
           - name: broken dependencies
             run: uv run pytest -q tests/test_readiness_orders.py -k depend
     runs-on: ubuntu-latest

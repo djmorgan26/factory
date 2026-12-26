@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
 from factory.contracts import CheckReport, CheckResult
@@ -19,6 +20,14 @@ def save(report: CheckReport, folder: Path) -> None:
     (folder / "report.html").write_text(html(report), encoding="utf-8")
     (folder / "report.md").write_text(markdown(report), encoding="utf-8")
     (folder / "junit.xml").write_text(junit(report), encoding="utf-8")
+
+
+def save_files(folder: Path, probe: str, files: dict[str, bytes]) -> list[str]:
+    """Keep what a probe produced. Returns the paths, relative to the report."""
+    for name, data in files.items():
+        (folder / probe).mkdir(parents=True, exist_ok=True)
+        (folder / probe / name).write_bytes(data)
+    return [f"{probe}/{name}" for name in sorted(files)]
 
 
 def title(result: CheckResult) -> str:
@@ -103,6 +112,7 @@ header.probe{display:flex;gap:1rem;justify-content:space-between;align-items:bas
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.6rem;margin:.8rem 0}
 dt{color:var(--soft);font-size:.85rem}dd{margin:0;font-variant-numeric:tabular-nums;font-size:1.15rem}
 .was{font-size:.85rem}
+img{max-width:100%;border:1px solid var(--line)}
 pre{background:var(--panel);padding:.8rem;overflow-x:auto;font-size:.85rem;white-space:pre-wrap}
 """
 
@@ -134,6 +144,12 @@ def html(report: CheckReport) -> str:
             parts.append(f"<dl>{''.join(cells)}</dl>")
         if r.summary:
             parts.append(f"<pre>{escape(chr(10).join(r.summary))}</pre>")
+        for path in r.files:
+            link = escape(quote(path))
+            if path.endswith(".png"):
+                parts.append(f'<img src="{link}" alt="{escape(path)}">')
+            else:
+                parts.append(f'<p><a href="{link}">{escape(path)}</a></p>')
         parts.append(
             f"<details><summary>Full output</summary><pre>{escape(r.output)}</pre></details>"
             "</section>"

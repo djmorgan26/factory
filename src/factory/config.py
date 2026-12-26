@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tomllib
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -154,6 +155,9 @@ class ReviewSpec(_Spec):
     max_diff_chars: int = Field(default=60_000, gt=0)
 
 
+Sabotage = Literal["errors", "slow", "drops", "bottleneck", "unprotected", "shared", "planted-key"]
+
+
 class FaultSpec(_Spec):
     """Something that goes wrong while a probe runs, at a fixed time so runs repeat."""
 
@@ -201,6 +205,37 @@ class WorseSpec(_Spec):
         return self
 
 
+class ClimbSpec(_Spec):
+    """Run the probe at higher and higher rates to find the last one that meets its limits."""
+
+    setting: str = Field(default="RATE", description="The env setting that holds the rate")
+    start: int = Field(default=20, gt=0)
+    most: int = Field(default=2000, gt=0, description="Stop here even if the app still copes")
+    within: float = Field(default=0.1, gt=0, le=1, description="How exact the answer must be")
+    at_least: int | None = Field(default=None, gt=0, description="Fail below this rate")
+    plan_for: int | None = Field(
+        default=None, gt=0, description="Work out how many replicas this rate would need"
+    )
+    spare: float = Field(
+        default=0.3, ge=0, lt=1, description="Share of each replica kept free in that sum"
+    )
+
+    @model_validator(mode="after")
+    def _goes_up(self) -> ClimbSpec:
+        if not self.start < self.most or (self.at_least or 0) > self.most:
+            raise ValueError("a climb needs start below most, and at_least no higher than most")
+        return self
+
+
+class AcceptSpec(_Spec):
+    """A finding in the image somebody decided to live with, for now and for a reason."""
+
+    id: str = Field(min_length=1, description="As reported: a CVE, a license or a secret rule")
+    where: str = Field(default="*", description="Package or file it applies to; * matches all")
+    reason: str = Field(min_length=5)
+    until: date = Field(description="From the day after, the finding counts again")
+
+
 class ProbeSpec(_Spec):
     """One readiness test: a container that runs in the cluster and exits 0 if it holds.
 
@@ -211,7 +246,7 @@ class ProbeSpec(_Spec):
 
     use: str | None = Field(default=None, description="A ready-made probe to start from")
     name: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
-    kind: Literal["property", "load", "scale", "chaos", "security", "generic"] = "generic"
+    kind: Literal["property", "load", "scale", "chaos", "security", "image", "generic"] = "generic"
     image: str | None = Field(default=None, description="None: the project's own image")
     command: list[str] = Field(default_factory=list, description="Replaces the entrypoint")
     args: list[str] = Field(default_factory=list)
@@ -228,8 +263,19 @@ class ProbeSpec(_Spec):
     min_efficiency: float = Field(
         default=0.7, gt=0, le=1, description="Scale probes: share of perfect growth to reach"
     )
-    sabotage: Literal["errors", "slow", "drops", "bottleneck", "unprotected", "shared"] | None = (
-        Field(default=None, description="How `--sabotage` breaks the app; by default fits the kind")
+    climb: ClimbSpec | None = Field(
+        default=None, description="Load probes: find the highest rate that still holds"
+    )
+    must_not_grow: dict[str, WorseSpec] = Field(
+        default_factory=dict,
+        description="What each replica may not use more and more of while the probe runs: "
+        "memory_mb, cpu_cores",
+    )
+    accept: list[AcceptSpec] = Field(
+        default_factory=list, description="Image probes: findings accepted for now"
+    )
+    sabotage: Sabotage | None = Field(
+        default=None, description="How `--sabotage` breaks the app; by default fits the kind"
     )
     user: str | None = Field(
         default=None,
@@ -262,8 +308,12 @@ class ProbeSpec(_Spec):
         if data["use"] not in catalog:
             raise ValueError(f"no ready-made probe {data['use']!r}; known: {', '.join(catalog)}")
         base = {k: v for k, v in catalog[data["use"]].items() if k != "question"}
-        env = {**base.get("env", {}), **data.get("env", {})}
-        return {"name": data["use"], **base, **data, "env": env}
+        both = {
+            k: {**base.get(k, {}), **data[k]} if isinstance(data.get(k), dict) else base.get(k)
+            for k in ("env", "climb")  # change one setting and keep the others
+        }
+        kept = {k: v for k, v in both.items() if v is not None}
+        return {"name": data["use"], **base, **data, **kept}
 
     @model_validator(mode="after")
     def _fits_its_kind(self) -> ProbeSpec:
@@ -275,6 +325,18 @@ class ProbeSpec(_Spec):
             raise ValueError("replicas must be positive and increasing")
         if self.kind == "chaos" and not self.faults:
             raise ValueError("a chaos probe needs at least one fault")
+        if self.climb and self.kind != "load":
+            raise ValueError("only a load probe can climb")
+        if self.accept and self.kind != "image":
+            raise ValueError("only an image probe has findings to accept")
+        if self.kind == "image" and not self.image:
+            raise ValueError("an image probe needs the scanner's image")
+        if self.sabotage and (self.sabotage == "planted-key") != (self.kind == "image"):
+            raise ValueError("planted-key is how an image probe, and only that, is sabotaged")
+        if unknown := set(self.must_not_grow) - {"memory_mb", "cpu_cores"}:
+            raise ValueError(f"must_not_grow knows memory_mb and cpu_cores, not {unknown}")
+        if any(limit.rises is None for limit in self.must_not_grow.values()):
+            raise ValueError("must_not_grow needs `rises` for each number")
         needs = {*self.needs, *(["dependency"] if any(f.dependency for f in self.faults) else [])}
         missing = sorted(n for n in needs if not getattr(self, n))
         if missing:
@@ -368,7 +430,12 @@ class ReadinessSpec(_Spec):
                 raise ValueError(f"probe {probe.name}: a dependency needs manifests that deploy it")
         if not self.is_service:
             for probe in self.probes:
-                if probe.use or probe.kind in ("scale", "chaos"):
+                about_a_service = probe.use or probe.kind in ("scale", "chaos")
+                if (
+                    probe.climb
+                    or probe.must_not_grow
+                    or (about_a_service and probe.kind != "image")
+                ):
                     raise ValueError(f"probe {probe.name} needs a service: give port or manifests")
         return self
 

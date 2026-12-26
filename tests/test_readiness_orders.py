@@ -3,6 +3,7 @@
 Each planted fault must be caught, and by the probe that is meant to catch it.
 """
 
+import os
 import secrets
 import shutil
 from pathlib import Path
@@ -10,18 +11,20 @@ from pathlib import Path
 import pytest
 
 from factory.config import load_config
-from factory.readiness import prune_clusters, run_readiness
+from factory.readiness import run_readiness
+from factory.readiness.cluster import docker
 
 pytestmark = pytest.mark.cluster
 
 ORDERS = Path(__file__).with_name("orders_app")
+NAME = f"orders-{os.getpid()}"  # its own cluster, so several test runs can share a machine
 TOKENS = {name: secrets.token_hex(16) for name in ("ALICE_TOKEN", "BOB_TOKEN")}
 
 
 @pytest.fixture(scope="module", autouse=True)
 def one_cluster():
     yield
-    prune_clusters()
+    docker(["rm", "--force", "--volumes", f"factory-k3s-{NAME}"], check=False)
 
 
 @pytest.fixture
@@ -30,6 +33,8 @@ def probe(tmp_path):
         root = tmp_path / "orders"
         shutil.copytree(ORDERS, root, ignore=shutil.ignore_patterns(".factory", ".env"))
         (root / ".env").write_text("".join(f"{k}={v}\n" for k, v in TOKENS.items()))
+        config = root / "factory.toml"
+        config.write_text(config.read_text().replace('name = "orders"', f'name = "{NAME}"', 1))
         deploy = root / "deploy" / "all.yaml"
         deploy.write_text(deploy.read_text().replace('value: ""', f'value: "{bug}"'))
         report, folder = run_readiness(root, load_config(root), only, True, sabotage)
@@ -78,3 +83,23 @@ def test_an_app_that_does_not_cope_is_caught(bug, name, moment, probe):
     result = probe(bug, name)[name]
     assert result.status == "fail"
     assert [line for line in result.summary if moment in line], result.summary
+
+
+def test_the_breaking_point_of_a_known_ceiling_is_found(probe):
+    result = probe("ceiling", "breaking-point")["breaking-point"]
+    assert result.status == "pass", result.summary
+    assert result.metrics["rate_that_held"] == pytest.approx(100, rel=0.15)  # 2 replicas, 50 each
+    assert any("broke at" in line for line in result.summary)
+
+
+def test_a_climb_that_never_breaks_the_app_says_so(probe):
+    result = probe("", "breaking-point")["breaking-point"]
+    assert result.metrics["rate_that_held"] == 160
+    assert "still fine at 160 a second, the most it was asked to try" in result.summary
+
+
+@pytest.mark.parametrize(("bug", "expected"), [("leaks", "fail"), ("", "pass")])
+def test_a_long_run_catches_a_leak_and_only_a_leak(bug, expected, probe):
+    result = probe(bug, "long-run")["long-run"]
+    assert result.status == expected, result.summary
+    assert any("keeps using more memory mb" in line for line in result.summary) == bool(bug)

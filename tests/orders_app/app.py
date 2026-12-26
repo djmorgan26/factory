@@ -7,6 +7,8 @@ python app.py store     the stock service it depends on, on 9000
 import json
 import os
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 BUG = os.environ.get("BUG", "")
 TOKENS = {os.environ.get(f"{name}_TOKEN"): name.lower() for name in ("ALICE", "BOB")}
 BROKEN = []
+LEAK = []
+ONE_AT_A_TIME = threading.Lock()
 
 SIGNED_IN = {"200": {"description": "ok"}, "401": {"description": "not signed in"}}
 SCHEMA = {
@@ -54,6 +58,13 @@ class Handler(BaseHTTPRequestHandler):
         user = self.user()
         if self.path == "/openapi.json":
             return self.answer(200, SCHEMA)
+        if self.path == "/price":
+            if BUG == "leaks":
+                LEAK.append(bytearray(60_000))
+            if BUG == "ceiling":  # 20 ms each and one at a time: 50 a second, never more
+                with ONE_AT_A_TIME:
+                    time.sleep(0.02)
+            return self.answer(200, {"price": 3})
         if self.path == "/stock":
             return self.answer(*stock())
         if user is None:

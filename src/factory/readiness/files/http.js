@@ -6,6 +6,7 @@
 //             During it, EXPECT_DURING and MAX_DURING_MS apply. RECOVER_S later, all is
 //             judged as normal again
 //   Request   METHOD, REQUEST_PATH, BODY, HEADERS (a JSON object), EXPECT (status codes)
+//             NEW_CONNECTIONS "true" opens one for every call
 //   Sign-in   AUTH_HEADER and AUTH_VALUE, when the probe has a user
 //   Limits    MAX_P95_MS, MAX_FAILED_SHARE
 import exec from "k6/execution";
@@ -22,7 +23,8 @@ const PEAK = number("PEAK", RATE * 5);
 const USERS = number("USERS", 24);
 const DURATION = env.DURATION || "20s";
 
-const arrivals = { timeUnit: "1s", preAllocatedVUs: Math.max(20, PEAK), maxVUs: PEAK * 5 };
+const top = env.SHAPE === "spike" ? PEAK : RATE;
+const arrivals = { timeUnit: "1s", preAllocatedVUs: Math.max(20, top), maxVUs: Math.max(20, top) * 5 };
 const shapes = {
   steady: { ...arrivals, executor: "constant-arrival-rate", rate: RATE, duration: DURATION },
   outage: { ...arrivals, executor: "constant-arrival-rate", rate: RATE, duration: DURATION },
@@ -70,7 +72,8 @@ const phaseNow = () => {
 
 export const options = {
   scenarios: { requests: shapes[env.SHAPE] },
-  noConnectionReuse: env.SHAPE === "capacity", // spreads calls over every replica
+  // A new connection for each call spreads calls over every replica.
+  noConnectionReuse: env.SHAPE === "capacity" || env.NEW_CONNECTIONS === "true",
   thresholds,
 };
 

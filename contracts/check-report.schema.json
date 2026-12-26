@@ -80,6 +80,14 @@
           },
           "title": "Proves",
           "type": "array"
+        },
+        "files": {
+          "description": "What it saved, as paths beside the report",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
         }
       },
       "required": [

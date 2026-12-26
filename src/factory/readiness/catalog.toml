@@ -2,6 +2,13 @@
 # overridden there. {app} is the app's Deployment; $(NAME) is filled in from the probe's env.
 # The limits are starting points, not requirements: set yours.
 
+[image-contents]
+question = "Does the image hold known vulnerabilities, secrets or licenses you cannot use?"
+kind = "image"
+image = "aquasec/trivy:0.77.0"
+env = { FAIL_ON = "HIGH", FAIL_ON_LICENSE = "CRITICAL", ONLY_FIXABLE = "true", MAX_DATABASE_AGE_DAYS = "7", SCAN = "vuln,secret,license" }
+timeout_s = 900
+
 [odd-input]
 question = "Does any input, however odd, break the API?"
 kind = "property"
@@ -28,6 +35,24 @@ image = "grafana/k6:2.4.0"
 args = ["run", "--quiet", "/factory/http.js"]
 env = { SHAPE = "spike", RATE = "20", PEAK = "100", MAX_P95_MS = "2000", MAX_FAILED_SHARE = "0.01" }
 worse_if = { p95_ms = { rises = 1.0, ignore = 20 } }
+
+[breaking-point]
+question = "How much traffic can it take before it is too slow or fails?"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "steady", DURATION = "8s", NEW_CONNECTIONS = "true", MAX_P95_MS = "500", MAX_FAILED_SHARE = "0.01" }
+climb = { start = 20, most = 2000, within = 0.1 }
+worse_if = { rate_that_held = { falls = 0.3 } }
+
+[long-run]
+question = "Does it use more and more memory or CPU the longer it runs?"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "steady", RATE = "20", DURATION = "15m", MAX_P95_MS = "500", MAX_FAILED_SHARE = "0.001" }
+must_not_grow = { memory_mb = { rises = 0.1, ignore = 10 }, cpu_cores = { rises = 0.5, ignore = 0.05 } }
+timeout_s = 1200
 
 [more-replicas]
 question = "Does adding replicas add capacity?"
