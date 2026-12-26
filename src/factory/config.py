@@ -158,7 +158,47 @@ class FaultSpec(_Spec):
     """Something that goes wrong while a probe runs, at a fixed time so runs repeat."""
 
     at_s: float = Field(ge=0, description="Seconds after the probe starts")
-    kubectl: list[str] = Field(min_length=1, description="kubectl arguments that cause it")
+    kubectl: list[str] | None = Field(
+        default=None, min_length=1, description="kubectl arguments that cause it"
+    )
+    dependency: Literal["slow", "errors", "down", "fine"] | None = Field(
+        default=None, description="What happens to the probe's `dependency` from now on"
+    )
+
+    @model_validator(mode="after")
+    def _one_cause(self) -> FaultSpec:
+        if (self.kubectl is None) == (self.dependency is None):
+            raise ValueError("a fault is caused by kubectl or by dependency, one of them")
+        return self
+
+
+class UserSpec(_Spec):
+    """A test user: the header that signs them in, with its value in the secret store."""
+
+    secret: str = Field(description="Name of the secret that holds the token or key")
+    header: str = Field(default="Authorization", pattern=r"^[A-Za-z0-9-]+$")
+    prefix: str = Field(default="Bearer ", description='What comes before the value, or ""')
+
+
+class SignInSpec(_Spec):
+    """How a probe's tool is told to sign in; added only when the probe has a user."""
+
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+
+
+class WorseSpec(_Spec):
+    """How much worse than an earlier run a number may get: `{ rises = 0.5, ignore = 20 }`."""
+
+    rises: float | None = Field(default=None, ge=0, description="For numbers best kept low")
+    falls: float | None = Field(default=None, ge=0, le=1, description="For numbers best kept high")
+    ignore: float = Field(default=0, ge=0, description="Changes up to this size are noise")
+
+    @model_validator(mode="after")
+    def _one_direction(self) -> WorseSpec:
+        if (self.rises is None) == (self.falls is None):
+            raise ValueError("a number gets worse when it rises or when it falls: give one")
+        return self
 
 
 class ProbeSpec(_Spec):
@@ -188,8 +228,29 @@ class ProbeSpec(_Spec):
     min_efficiency: float = Field(
         default=0.7, gt=0, le=1, description="Scale probes: share of perfect growth to reach"
     )
-    sabotage: Literal["errors", "slow", "drops", "bottleneck", "unprotected"] | None = Field(
-        default=None, description="How `--sabotage` breaks the app; the default fits the kind"
+    sabotage: Literal["errors", "slow", "drops", "bottleneck", "unprotected", "shared"] | None = (
+        Field(default=None, description="How `--sabotage` breaks the app; by default fits the kind")
+    )
+    user: str | None = Field(
+        default=None,
+        description="Who to sign in as, from [readiness.users]. The container gets AUTH_HEADER "
+        "and AUTH_VALUE",
+    )
+    other_user: str | None = Field(
+        default=None, description="A second user, as OTHER_AUTH_HEADER and OTHER_AUTH_VALUE"
+    )
+    sign_in: SignInSpec = Field(default_factory=SignInSpec)
+    dependency: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9.-]+:\d+$",
+        description="A service the app calls, as name:port, for this probe's faults to break",
+    )
+    worse_if: dict[str, WorseSpec] = Field(
+        default_factory=dict,
+        description="With `--against`, by metric: how much worse than before is a failure",
+    )
+    needs: list[Literal["user", "other_user", "dependency"]] = Field(
+        default_factory=list, description="Settings this probe means nothing without"
     )
 
     @model_validator(mode="before")
@@ -214,6 +275,10 @@ class ProbeSpec(_Spec):
             raise ValueError("replicas must be positive and increasing")
         if self.kind == "chaos" and not self.faults:
             raise ValueError("a chaos probe needs at least one fault")
+        needs = {*self.needs, *(["dependency"] if any(f.dependency for f in self.faults) else [])}
+        missing = sorted(n for n in needs if not getattr(self, n))
+        if missing:
+            raise ValueError(f"probe {self.name} needs {' and '.join(missing)}")
         return self
 
 
@@ -243,6 +308,14 @@ class ReadinessSpec(_Spec):
     )
     env: dict[str, str] = Field(
         default_factory=dict, description="Non-secret settings for the app; with port only"
+    )
+    secrets: list[str] = Field(
+        default_factory=list,
+        description="Secrets the app needs, by name in the secret store. With port they are "
+        "environment variables; manifests find them in a Secret named app-secrets",
+    )
+    users: dict[str, UserSpec] = Field(
+        default_factory=dict, description="Test users that probes can sign in as"
     )
     start_replicas: int = Field(default=2, gt=0, description="With port only")
     cpu: str = Field(default="500m", description="CPU limit for each replica; with port only")
@@ -287,6 +360,12 @@ class ReadinessSpec(_Spec):
             raise ValueError("give port or manifests, not both")
         if self.url and not self.manifests:
             raise ValueError("url goes with manifests; with port it is worked out")
+        for probe in self.probes:
+            for user in filter(None, (probe.user, probe.other_user)):
+                if user not in self.users:
+                    raise ValueError(f"probe {probe.name}: no [readiness.users.{user}]")
+            if probe.dependency and not self.manifests:
+                raise ValueError(f"probe {probe.name}: a dependency needs manifests that deploy it")
         if not self.is_service:
             for probe in self.probes:
                 if probe.use or probe.kind in ("scale", "chaos"):

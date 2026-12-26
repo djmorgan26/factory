@@ -134,7 +134,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
 def cmd_readiness_run(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     report, folder = run_readiness(
-        root, load_config(root), only=args.only, keep=args.keep, sabotage=args.sabotage
+        root,
+        load_config(root),
+        only=args.only,
+        keep=args.keep,
+        sabotage=args.sabotage,
+        against=args.against,
     )
     if args.json:
         print(report.model_dump_json(indent=2))
@@ -375,6 +380,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--sabotage",
         action="store_true",
         help="break the app on purpose; a probe passes only if it notices",
+    )
+    r_run.add_argument(
+        "--against",
+        metavar="REPORT",
+        help="fail numbers that got worse than in this report.json; 'last' for your last passes",
     )
     r_run.add_argument("--json", action="store_true")
     r_run.add_argument("--verbose", action="store_true", help="show full output")

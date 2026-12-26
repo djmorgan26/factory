@@ -25,7 +25,8 @@ def check_report(report: CheckReport, verbose: bool = False) -> str:
         lines.append(f"  {r.status.upper():7} {r.name:<{width}}  {r.duration_s:.1f}s")
         lines.extend(f"            proves {c.id}: {c.text}" for c in r.proves)
         if r.metrics:
-            numbers = ", ".join(f"{k} {v:g}" for k, v in r.metrics.items())
+            was = {k: f" (was {v:g})" for k, v in r.baseline.items()}
+            numbers = ", ".join(f"{k} {v:g}{was.get(k, '')}" for k, v in r.metrics.items())
             lines.append(f"            {numbers}")
         for line in r.summary:
             lines.append(f"            {line}")

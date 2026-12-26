@@ -1,4 +1,4 @@
-"""Save a report three ways: JSON for tools, JUnit for any CI system, HTML for people."""
+"""Save a report for people (HTML, Markdown), any CI system (JUnit) and tools (JSON)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ def save(report: CheckReport, folder: Path) -> None:
     json = report.model_dump_json(indent=2) + "\n"
     (folder / "report.json").write_text(json, encoding="utf-8")
     (folder / "report.html").write_text(html(report), encoding="utf-8")
+    (folder / "report.md").write_text(markdown(report), encoding="utf-8")
     (folder / "junit.xml").write_text(junit(report), encoding="utf-8")
 
 
@@ -58,6 +59,38 @@ def _xml(text: str) -> str:
     )
 
 
+def _was(result: CheckResult, name: str) -> str:
+    before = result.baseline.get(name)
+    return "" if before is None else f' <span class="soft was">was {before:,g}</span>'
+
+
+def markdown(report: CheckReport) -> str:
+    """A table for a pull request or a CI run page."""
+    passed = sum(r.status == "pass" for r in report.results)
+    lines = [
+        f"### {_cell(report.subject)}: {passed} of {len(report.results)} passed",
+        "",
+        "| Test | Result | Numbers |",
+        "|---|---|---|",
+    ]
+    for r in report.results:
+        numbers = []
+        for name, value in r.metrics.items():
+            before = f" (was {r.baseline[name]:,g})" if name in r.baseline else ""
+            numbers.append(f"{name.replace('_', ' ')} {value:,g}{before}")
+        lines.append(f"| {_cell(title(r))} | {WORDS[r.status]} | {_cell(', '.join(numbers))} |")
+    for r in report.results:
+        if r.status != "pass" and r.summary:
+            shown = "\n".join(r.summary[:20]).replace("`", "'")  # so it cannot end the block
+            lines += ["", f"**{_cell(r.name)}**", "", "```text", shown, "```"]
+    return "\n".join(lines) + "\n"
+
+
+def _cell(text: str) -> str:
+    """Plain text inside a table: no HTML, and nothing that ends the cell."""
+    return escape(text, quote=False).replace("|", "\\|").replace("\n", " ")
+
+
 STYLE = """
 :root{color-scheme:light dark;--line:light-dark(#d9dce1,#383c44);--soft:light-dark(#5c6470,#a3abb8);
 --good:light-dark(#17693a,#6fd195);--bad:light-dark(#a8201a,#ff958c);--panel:light-dark(#f5f6f8,#22252b)}
@@ -69,6 +102,7 @@ section{border-top:1px solid var(--line);padding:1.1rem 0}
 header.probe{display:flex;gap:1rem;justify-content:space-between;align-items:baseline}
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.6rem;margin:.8rem 0}
 dt{color:var(--soft);font-size:.85rem}dd{margin:0;font-variant-numeric:tabular-nums;font-size:1.15rem}
+.was{font-size:.85rem}
 pre{background:var(--panel);padding:.8rem;overflow-x:auto;font-size:.85rem;white-space:pre-wrap}
 """
 
@@ -94,7 +128,7 @@ def html(report: CheckReport) -> str:
         ]
         if r.metrics:
             cells = (
-                f"<div><dt>{escape(k.replace('_', ' '))}</dt><dd>{v:,g}</dd></div>"
+                f"<div><dt>{escape(k.replace('_', ' '))}</dt><dd>{v:,g}{_was(r, k)}</dd></div>"
                 for k, v in r.metrics.items()
             )
             parts.append(f"<dl>{''.join(cells)}</dl>")

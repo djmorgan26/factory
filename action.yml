@@ -1,0 +1,60 @@
+name: Readiness tests
+description: Load, scale, chaos, property and security tests for any app, on a free throwaway Kubernetes cluster inside the runner.
+author: djmorgan26
+branding: {icon: activity, color: green}
+
+inputs:
+  root:
+    description: Folder that holds factory.toml (make one with `factory init`)
+    default: "."
+  only:
+    description: Probe names to run, separated by spaces. Empty runs all
+    default: ""
+  against:
+    description: A saved report.json. Numbers that got much worse than in it fail
+    default: ""
+  sabotage:
+    description: "'true' breaks the app on purpose; a probe passes only if it notices"
+    default: "false"
+  report-name:
+    description: Name of the uploaded report. Must differ between jobs in one run
+    default: readiness
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+    - name: Test
+      shell: bash
+      env: # values arrive as variables, never as script text
+        FACTORY: ${{ github.action_path }}
+        ROOT: ${{ inputs.root }}
+        ONLY: ${{ inputs.only }}
+        AGAINST: ${{ inputs.against }}
+        SABOTAGE: ${{ inputs.sabotage }}
+      run: |
+        set -f
+        args=(--root "$ROOT")
+        for probe in $ONLY; do args+=(--only "$probe"); done
+        if [ -n "$AGAINST" ]; then args+=(--against "$AGAINST"); fi
+        if [ "$SABOTAGE" = true ]; then args+=(--sabotage); fi
+        uvx --from "$FACTORY" factory readiness run "${args[@]}"
+
+    - name: Show the result on the run page
+      if: always()
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: |
+        newest=$(find "$ROOT/.factory/readiness" -name report.md 2>/dev/null | sort | tail -n 1)
+        if [ -n "$newest" ]; then cat "$newest" >> "$GITHUB_STEP_SUMMARY"; fi
+
+    - name: Keep the report
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.report-name }}
+        path: ${{ inputs.root }}/.factory/readiness/
+        include-hidden-files: true
+        if-no-files-found: ignore

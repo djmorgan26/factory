@@ -2,6 +2,7 @@
 
 import json
 import re
+from base64 import b64encode
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -24,8 +25,10 @@ from factory.readiness.runner import (
     probe_pod,
     read_metrics,
     read_objects,
+    read_secrets,
     service,
 )
+from factory.secrets import redact
 
 LOAD = {"name": "l", "kind": "load", "image": "x"}
 
@@ -59,9 +62,13 @@ def test_the_catalog_covers_every_kind_with_pinned_tools():
 
 @pytest.mark.parametrize("name", probe_catalog())
 def test_every_ready_made_probe_works_as_is_and_can_be_changed(name):
-    probe = ProbeSpec.model_validate({"use": name})
+    values = {"user": "alice", "other_user": "bob", "dependency": "db:5432"}
+    needs = {n: values[n] for n in probe_catalog()[name].get("needs", [])}
+    probe = ProbeSpec.model_validate({"use": name, **needs})
     assert probe.name == name and probe.image
-    changed = ProbeSpec.model_validate({"use": name, "name": "mine", "env": {"EXTRA": "1"}})
+    changed = ProbeSpec.model_validate(
+        {"use": name, "name": "mine", "env": {"EXTRA": "1"}, **needs}
+    )
     assert changed.name == "mine" and changed.env == {**probe.env, "EXTRA": "1"}
     for used in re.findall(r"\$\((\w+)\)", " ".join(probe.args)):
         assert used == "TARGET_URL" or used in probe.env, f"nothing sets {used}"
@@ -80,6 +87,13 @@ def test_an_unknown_ready_made_probe_lists_the_known_ones():
         ({"url": "http://a"}, "goes with manifests"),
         ({"probes": [{"use": "steady-load"}]}, "needs a service"),
         ({"port": 80, "probes": [LOAD, LOAD]}, "unique"),
+        ({"port": 80, "probes": [{**LOAD, "user": "ann"}]}, "readiness.users.ann"),
+        ({"port": 80, "probes": [{"use": "private-data"}]}, "needs other_user and user"),
+        ({"port": 80, "probes": [{"use": "slow-dependency"}]}, "needs dependency"),
+        (
+            {"port": 80, "probes": [{"use": "slow-dependency", "dependency": "db:5432"}]},
+            "manifests that deploy it",
+        ),
     ],
 )
 def test_a_setup_that_could_not_work_says_why(spec, reason):
@@ -134,6 +148,23 @@ def spec_image(name: str) -> str:
     return probe_catalog()[name]["image"]
 
 
+def test_secrets_reach_pods_by_name_and_never_by_value(tmp_path):
+    (tmp_path / ".env.example").write_text("TOKEN=\n")
+    (tmp_path / ".env").write_text("TOKEN=s3cret-value\n")
+    probe = {"use": "odd-input", "user": "ann"}
+    spec = {"port": 80, "secrets": ["TOKEN"], "users": {"ann": {"secret": "TOKEN"}}}
+    config = ProjectConfig(project={"name": "x"}, readiness={**spec, "probes": [probe]})
+    app, sign_in = read_secrets(tmp_path, config)
+    assert app["stringData"] == {"TOKEN": "s3cret-value"}
+    assert sign_in["stringData"] == {"ann": "Bearer s3cret-value"}
+    ready = config.readiness
+    pod = probe_pod(ready, ready.probes[0], "x", "app:1")
+    assert "s3cret" not in json.dumps([pod, service(ready)])
+    container = pod["spec"]["containers"][0]
+    assert container["args"][-2:] == ["--header", "$(AUTH_HEADER): $(AUTH_VALUE)"]
+    assert "s3cret" not in redact(b64encode(b"Bearer s3cret-value").decode() + " s3cret-value")
+
+
 def test_containers_are_found_in_any_kind_of_workload():
     pod = {"containers": [{"image": "a"}], "initContainers": [{"image": "b"}]}
     job = {"kind": "CronJob", "spec": {"jobTemplate": {"spec": {"template": {"spec": pod}}}}}
@@ -147,7 +178,7 @@ NASTY = CheckResult(
     status="fail",
     exit_code=1,
     duration_s=1,
-    summary=["<script>alert(1)</script> \x1b[31m & \x00"],
+    summary=["<script>alert(1)</script> \x1b[31m & \x00 ```"],
     output="</pre><script>alert(2)</script>",
     metrics={"p95_ms": 12.5},
     proves=[{"id": "API-1", "text": "Odd input is refused"}],
@@ -162,6 +193,9 @@ def test_reports_are_safe_to_open_whatever_a_tool_printed(tmp_path):
     save(report, tmp_path)
     page = (tmp_path / "report.html").read_text(encoding="utf-8")
     assert "<script>" not in page and "API-1: Odd input is refused" in page
+    table = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "| odd-input; API-1: Odd input is refused | Failed | p95 ms 12.5 |" in table
+    assert table.count("```") == 2, "a tool cannot end the block its words are in"
     case = ET.parse(tmp_path / "junit.xml").getroot().find("testcase")
     assert case.get("name") == "odd-input; API-1: Odd input is refused"
     assert case.find("failure") is not None

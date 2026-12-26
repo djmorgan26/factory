@@ -62,6 +62,9 @@ class CheckResult(Contract):
     metrics: dict[str, float] = Field(
         default_factory=dict, description="Numbers the check measured, such as requests per second"
     )
+    baseline: dict[str, float] = Field(
+        default_factory=dict, description="The same numbers from the run this was compared with"
+    )
     proves: list[Criterion] = Field(
         default_factory=list, description="The requirements this check proves"
     )

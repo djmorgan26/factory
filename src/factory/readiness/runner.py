@@ -12,6 +12,7 @@ import logging
 import math
 import re
 import time
+from base64 import b64encode
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +26,8 @@ from factory.contracts import CheckReport, CheckResult
 from factory.evidence.recorder import new_run_id
 from factory.readiness import report as reports
 from factory.readiness.cluster import ClusterError, K3sCluster, docker, open_cluster
+from factory.readiness.compare import compare, load_baseline
+from factory.secrets import open_store, redaction
 
 log = logging.getLogger(__name__)
 
@@ -49,12 +52,15 @@ SABOTAGE = {
     "security": "unprotected",
     "generic": "errors",
 }
+APP_SECRETS, SIGN_IN = "app-secrets", "factory-sign-in"
+DEPENDENCY_SABOTEUR = "factory-dependency"
 SABOTAGE_WORDS = {
     "errors": "a third of requests answered with an error",
     "slow": "every answer 5 seconds late",
     "bottleneck": "requests let through one at a time",
     "drops": "a quarter of connections cut off",
     "unprotected": "protective headers removed and an old server version shown",
+    "shared": "one caller's answer given to everyone else",
 }
 
 
@@ -73,10 +79,12 @@ def run_readiness(
     only: Sequence[str] | None = None,
     keep: bool = False,
     sabotage: bool = False,
+    against: str | None = None,
 ) -> tuple[CheckReport, Path]:
     """Run the probes. Returns the report and the folder that holds it.
 
-    With `sabotage`, each probe faces a broken app and passes only by noticing.
+    With `sabotage`, each probe faces a broken app and passes only by noticing. With
+    `against` (an earlier report, or "last"), numbers that got too much worse fail.
     """
     spec = config.readiness
     if spec is None:
@@ -86,17 +94,21 @@ def run_readiness(
         raise ConfigError(f"unknown probe: {', '.join(sorted(unknown))}")
     if sabotage and not spec.is_service:
         raise ConfigError("--sabotage stands in front of a service, and this project has none")
+    if sabotage and against:
+        raise ConfigError("a sabotaged app has nothing to compare: use --sabotage or --against")
+    before = load_baseline(against, root / READINESS_DIR) if against else {}
     probes = [p for p in spec.probes if not only or p.name in only]
+    secrets = read_secrets(root, config)  # a missing one should fail before anything is built
     started, clock = datetime.now(UTC), time.monotonic()
     image = spec.image or build_image(root, config.project.name, spec)
     try:
         with open_cluster(spec, keep_as=slug(config.project.name) if keep else None) as cluster:
-            extra = [spec.sabotage_image] if sabotage else []
+            extra = [spec.sabotage_image] if sabotage or any(p.dependency for p in probes) else []
             for name in dict.fromkeys([*(p.image or image for p in probes), *extra]):
                 cluster.load_image(name)
-            run = Run(cluster, spec, image, sabotage)
+            run = Run(cluster, spec, image, sabotage, secrets)
             run.deploy(root)
-            results = [run.probe(probe) for probe in probes]
+            results = [compare(run.probe(p), p, before.get(p.name)) for p in probes]
     finally:
         if spec.image is None:  # the build cache keeps the next build quick
             docker(["rmi", image], check=False)
@@ -133,9 +145,15 @@ class Run:
     """One app on one cluster, and the probes that face it."""
 
     def __init__(
-        self, cluster: K3sCluster, spec: ReadinessSpec, image: str, sabotage: bool = False
+        self,
+        cluster: K3sCluster,
+        spec: ReadinessSpec,
+        image: str,
+        sabotage: bool = False,
+        secrets: Sequence[dict] = (),
     ) -> None:
         self.cluster, self.spec, self.image, self.sabotage = cluster, spec, image, sabotage
+        self.secrets = secrets
         self.replicas = 0
 
     def kubectl(self, *args: str, **options) -> tuple[int, str]:
@@ -152,6 +170,7 @@ class Run:
             inside_only(),
             probe_files(root / spec.files if spec.files else None),
             probe_files(OUR_FILES_DIR, OUR_FILES),
+            *self.secrets,
         )
         if not spec.is_service:
             return
@@ -219,8 +238,19 @@ class Run:
                 if problem:
                     raise ClusterError(f"the app was not healthy before the probe: {problem}")
             if fault:
-                self.break_app(fault)
-            outcome = self.scale(probe) if probe.kind == "scale" else self.run(probe, probe.name)
+                url = urlsplit(self.spec.target_url)
+                self.stand_in_front(SABOTEUR, url.hostname, url.port or 80, fault)
+            if probe.dependency:
+                service, _, port = probe.dependency.partition(":")
+                self.stand_in_front(DEPENDENCY_SABOTEUR, service, int(port), "fine", raw=True)
+                self.restart_app()  # connections it already holds would bypass the go-between
+            try:
+                small = probe.kind != "scale"
+                outcome = self.run(probe, probe.name) if small else self.scale(probe)
+            finally:
+                if probe.dependency:
+                    self.step_aside(service)
+                    self.restart_app()
             if outcome.status == "pass" and probe.faults:
                 problem = self.settle()
                 if problem:
@@ -246,37 +276,54 @@ class Run:
             proves=[] if fault else probe.proves,  # noticing a fault proves nothing else
         )
 
-    def break_app(self, fault: str) -> None:
-        """Put a misbehaving go-between behind the app's address. The app is untouched."""
-        url = urlsplit(self.spec.target_url)
-        name, port = url.hostname.split(".")[0], url.port or 80
-        behind = f"{name}-behind-saboteur"
-        # Already sabotaged by an earlier probe: the app's own address is the copy.
+    def stand_in_front(
+        self, pod: str, service: str, port: int, fault: str, raw: bool = False
+    ) -> None:
+        """Put a misbehaving go-between behind a service's address. The service is untouched."""
+        name = service.split(".")[0]
+        behind = f"{name}-behind"
+        # Already stood in front of by an earlier probe: the real address is the copy.
         code, text = self.kubectl("get", "service", behind, "-o", "json")
         real = json.loads(text if code == 0 else self.must("get", "service", name, "-o", "json"))
-        ports = [p for p in real["spec"]["ports"] if p["port"] == port]
-        if not ports or not real["spec"].get("selector"):
+        ports = [p["port"] for p in real["spec"]["ports"]]
+        if port not in ports or not real["spec"].get("selector"):
             raise ClusterError(f"service {name} has no port {port} to stand in front of")
-        kept = {k: ports[0][k] for k in ("port", "targetPort") if k in ports[0]}
-        self.must("delete", "pod", SABOTEUR, "--ignore-not-found", "--grace-period=0", "--force")
+        others = ports if raw else [p for p in ports if p != port]
+        command = ["python", "/factory/saboteur.py", behind, fault, "--raw", *map(str, others)]
+        self.must("delete", "pod", pod, "--ignore-not-found", "--grace-period=0", "--force")
         self.cluster.apply(
-            _service(behind, real["spec"]["selector"], [kept]),
+            _service(behind, real["spec"]["selector"], _ports(real)),
             _pod(
-                SABOTEUR,
-                {"app": SABOTEUR},
+                pod,
+                {"app": pod},
                 {
                     "image": self.spec.sabotage_image,
-                    "command": ["python", "/factory/saboteur.py", str(port), behind, fault],
+                    "command": [*command, *([] if raw else ["--http", str(port)])],
                     "readinessProbe": {"tcpSocket": {"port": port}, "periodSeconds": 1},
                 },
             ),
         )
-        self.must("wait", "--for=condition=Ready", f"pod/{SABOTEUR}", "--timeout=60s", timeout=90)
-        aim = {"spec": {"selector": None}}
-        self.must("patch", "service", name, "--type=merge", "-p", json.dumps(aim))
-        aim = {"spec": {"selector": {"app": SABOTEUR}, "ports": [{"port": port}]}}
-        self.must("patch", "service", name, "--type=merge", "-p", json.dumps(aim))
+        self.must("wait", "--for=condition=Ready", f"pod/{pod}", "--timeout=60s", timeout=90)
+        self.aim(name, {"app": pod}, [{**p, "targetPort": p["port"]} for p in _ports(real)])
+
+    def step_aside(self, service: str) -> None:
+        """Give a service its own address back. The go-between lives on for open connections."""
+        name = service.split(".")[0]
+        real = json.loads(self.must("get", "service", f"{name}-behind", "-o", "json"))
+        self.aim(name, real["spec"]["selector"], _ports(real))
+        self.must("delete", "service", f"{name}-behind")
+
+    def aim(self, service: str, selector: dict, ports: list[dict]) -> None:
+        for spec in ({"selector": None}, {"selector": selector, "ports": ports}):
+            patch = json.dumps({"spec": spec})
+            self.must("patch", "service", service, "--type=merge", "-p", patch)
         time.sleep(SETTLE_S)
+
+    def restart_app(self) -> None:
+        self.must("rollout", "restart", f"deployment/{self.spec.app}")
+        problem = self.settle()
+        if problem:
+            raise ClusterError(f"the app did not restart: {problem}")
 
     def scale(self, probe: ProbeSpec) -> Outcome:
         """The same probe at each size: does the metric grow as the app does?"""
@@ -327,9 +374,15 @@ class Run:
                 if now - began > probe.timeout_s:
                     return finish("timeout", None, f"timed out after {probe.timeout_s}s")
                 while faults and now - began >= faults[0].at_s:
-                    command = [a.replace("{app}", self.spec.app) for a in faults.pop(0).kubectl]
+                    fault = faults.pop(0)
+                    if fault.dependency:
+                        set_fault = f"echo {fault.dependency} > /tmp/fault"
+                        command = ["exec", DEPENDENCY_SABOTEUR, "--", "sh", "-c", set_fault]
+                        words = f"{probe.dependency} is now {fault.dependency}"
+                    else:
+                        command = [a.replace("{app}", self.spec.app) for a in fault.kubectl]
+                        words = f"kubectl {' '.join(command)}"
                     code, output = self.kubectl(*command)
-                    words = f"kubectl {' '.join(command)}"
                     notes.append(f"[{now - began:.0f}s] {words}: {output.strip()}")
                     if code != 0:
                         return finish("error", None, f"a fault could not be caused: {words}")
@@ -357,7 +410,7 @@ def service(spec: ReadinessSpec) -> list[dict]:
         "name": spec.app,
         "image": "set-when-deployed",
         "ports": [{"containerPort": spec.port}],
-        "env": _env(spec.env),
+        "env": _env(spec.env) + [_from_secret(n, APP_SECRETS, n) for n in spec.secrets],
         "readinessProbe": {**(ready or {"tcpSocket": {"port": spec.port}}), "periodSeconds": 1},
         # A small, fixed share of the machine, so growth has to come from replicas.
         "resources": {
@@ -379,6 +432,39 @@ def service(spec: ReadinessSpec) -> list[dict]:
         },
     }
     return [deployment, _service(spec.app, labels, [{"port": spec.port}])]
+
+
+def read_secrets(root: Path, config: ProjectConfig) -> list[dict]:
+    """The app's secrets and the test users' sign-in values, as Kubernetes Secrets.
+
+    Pods refer to them by name, so no value is in a pod definition, a report or a log.
+    """
+    spec = config.readiness
+    if not spec.secrets and not spec.users:
+        return []
+    store = open_store(root, config.secrets)
+    value = {n: store.get(n).get_secret_value() for n in spec.secrets}
+    sign_in = {n: u.prefix + store.get(u.secret).get_secret_value() for n, u in spec.users.items()}
+    for text in (*value.values(), *sign_in.values()):  # the form kubectl would show it in
+        redaction.register(b64encode(text.encode()).decode())
+    return [
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": name, "namespace": NAMESPACE},
+            "stringData": data,
+        }
+        for name, data in ((APP_SECRETS, value), (SIGN_IN, sign_in))
+    ]
+
+
+def _from_secret(name: str, secret: str, key: str) -> dict:
+    return {"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": key}}}
+
+
+def _ports(service: dict) -> list[dict]:
+    keep = ("name", "port", "targetPort", "protocol")
+    return [{k: p[k] for k in keep if k in p} for p in service["spec"]["ports"]]
 
 
 def _env(values: dict[str, str]) -> list[dict]:
@@ -425,11 +511,15 @@ def _pod(name: str, labels: dict, container: dict) -> dict:
 
 def probe_pod(spec: ReadinessSpec, probe: ProbeSpec, name: str, app_image: str) -> dict:
     target = {"TARGET_URL": spec.target_url} if spec.target_url else {}
-    container = {
-        "image": probe.image or app_image,
-        "args": probe.args,
-        "env": _env({**target, **probe.env}),
-    }
+    env, args = _env(target), probe.args
+    for user, start in ((probe.user, ""), (probe.other_user, "OTHER_")):
+        if user:
+            env += _env({f"{start}AUTH_HEADER": spec.users[user].header})
+            env.append(_from_secret(f"{start}AUTH_VALUE", SIGN_IN, user))
+    env += _env(probe.env)
+    if probe.user:  # last, so these can refer to the values above
+        env, args = env + _env(probe.sign_in.env), [*args, *probe.sign_in.args]
+    container = {"image": probe.image or app_image, "args": args, "env": env}
     if probe.command:
         container["command"] = probe.command
     return _pod(name, {PROBE_LABEL: probe.name}, container)

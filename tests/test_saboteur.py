@@ -32,16 +32,21 @@ class App(BaseHTTPRequestHandler):
         pass
 
 
+pytestmark = pytest.mark.skipif(sys.platform == "darwin", reason="macOS has no 127.0.0.2")
+
+
 @pytest.fixture
-def start():
+def start(tmp_path):
     """The app listens on 127.0.0.2 and the go-between on 127.0.0.1, at the same port."""
     running = []
 
-    def begin(fault):
+    def begin(fault, raw=False):
         app = HTTPServer(("127.0.0.2", 0), App)
         port = app.server_port
         threading.Thread(target=app.serve_forever, daemon=True).start()
-        command = [sys.executable, str(SCRIPT), str(port), "127.0.0.2", fault, "127.0.0.1"]
+        how = ["--raw", str(port)] if raw else ["--http", str(port)]
+        listen = ["--listen", "127.0.0.1", "--fault-file", str(tmp_path / "fault")]
+        command = [sys.executable, str(SCRIPT), "127.0.0.2", fault, *how, *listen]
         process = subprocess.Popen(command)
         running.append((app, process))
         for _ in range(100):
@@ -67,7 +72,6 @@ def post(port, path="/a", body=b"hi"):
     return reply.status, dict(reply.getheaders()), reply.read()
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="macOS has no 127.0.0.2")
 def test_requests_pass_through_as_sent_and_only_protections_go(start):
     port = start("unprotected")
     status, headers, body = post(port, "/a%00?q=%zz&x=http://elsewhere/", b"\x00\xff")
@@ -78,7 +82,29 @@ def test_requests_pass_through_as_sent_and_only_protections_go(start):
     assert (odd, sent) == ("caf\xe9", b"\x00\xff")
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="macOS has no 127.0.0.2")
 def test_every_third_request_fails(start):
     port = start("errors")
     assert [post(port)[0] for _ in range(6)] == [201, 201, 500, 201, 201, 500]
+
+
+def test_a_dependency_breaks_and_heals_while_it_runs(start, tmp_path):
+    port, fault = start("fine", raw=True), tmp_path / "fault"
+    assert post(port)[0] == 201
+    fault.write_text("errors\n")
+    assert post(port)[0] == 500
+    fault.write_text("down\n")
+    with pytest.raises((OSError, http.client.HTTPException)):
+        post(port)
+    fault.write_text("fine\n")
+    assert post(port)[2] == b"hi"
+
+
+def test_a_connection_left_open_is_cut_when_the_dependency_goes_down(start, tmp_path):
+    port = start("fine", raw=True)
+    with socket.create_connection(("127.0.0.1", port), 5) as idle:
+        time.sleep(0.2)
+        (tmp_path / "fault").write_text("down")
+        try:
+            assert idle.recv(1) == b""
+        except ConnectionError:
+            pass

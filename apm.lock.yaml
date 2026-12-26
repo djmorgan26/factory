@@ -113,7 +113,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
+  content_hash: sha256:66dea8fae7212552b21a66957bc0d4baaf2c4326ab6939fc69a0e1247acaa912
 - kind: project-relative
   target: claude
   value: .claude/skills/session-handoff
@@ -221,7 +221,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
+  content_hash: sha256:66dea8fae7212552b21a66957bc0d4baaf2c4326ab6939fc69a0e1247acaa912
 - kind: project-relative
   target: codex
   value: .agents/skills/session-handoff
@@ -371,7 +371,7 @@ local_deployed_file_hashes:
   .agents/skills/agent-context/SKILL.md: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
   .agents/skills/github-workflow/SKILL.md: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
   .agents/skills/parallel-work/SKILL.md: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
-  .agents/skills/readiness-testing/SKILL.md: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
+  .agents/skills/readiness-testing/SKILL.md: sha256:66dea8fae7212552b21a66957bc0d4baaf2c4326ab6939fc69a0e1247acaa912
   .agents/skills/session-handoff/SKILL.md: sha256:7688ee37e12363b463a3118ae44f6cee5c476281da517339ab81a3561836dae8
   .agents/skills/terraform-operations/SKILL.md: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
   .claude/hooks/factory/scripts/guard_commands.py: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
@@ -381,7 +381,7 @@ local_deployed_file_hashes:
   .claude/skills/agent-context/SKILL.md: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
   .claude/skills/github-workflow/SKILL.md: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
   .claude/skills/parallel-work/SKILL.md: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
-  .claude/skills/readiness-testing/SKILL.md: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
+  .claude/skills/readiness-testing/SKILL.md: sha256:66dea8fae7212552b21a66957bc0d4baaf2c4326ab6939fc69a0e1247acaa912
   .claude/skills/session-handoff/SKILL.md: sha256:7688ee37e12363b463a3118ae44f6cee5c476281da517339ab81a3561836dae8
   .claude/skills/terraform-operations/SKILL.md: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
   .codex/hooks/factory/scripts/guard_commands.py: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
