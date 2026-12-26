@@ -95,10 +95,13 @@ class Desk(BaseHTTPRequestHandler):
 def work() -> None:
     while True:
         try:
-            for job in ask("/take"):
-                time.sleep(0.05)
+            jobs = ask("/take")
+            # It works in batches and mostly waits, so a kill nearly always lands in a batch.
+            time.sleep(0.4 if jobs else 0)
+            for job in jobs:
                 ask("/done", {"id": job})
-                time.sleep(0.05)  # stopped here, the job comes back though it was handled
+            time.sleep(0.4 if jobs else 0)  # stopped here, handled jobs come back
+            for job in jobs:
                 ask("/forget", {"id": job})
         except OSError:
             pass
