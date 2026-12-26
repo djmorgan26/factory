@@ -10,18 +10,14 @@ jobs:
     timeout-minutes: 8
     steps:
       - run: |
-          docker version | grep -i version; docker info | grep -iE "storage|driver-type"
-          for i in rancher/mirrored-pause:3.10.2 rancher/mirrored-coredns-coredns:1.15.0 rancher/k3s:v1.37.4-k3s1; do docker pull -q $i; done
-          docker save rancher/mirrored-coredns-coredns:1.15.0 -o c.tar; tar tvf c.tar | awk '{print $3,$6}' | head -50; tar xOf c.tar index.json; echo; tar xOf c.tar manifest.json | head -c 1500; echo
-          docker save --help | grep -i platform
-          for mode in cold warm; do
-            docker run -d --name k --privileged --tmpfs /run --tmpfs /var/run --cgroupns private rancher/k3s:v1.37.4-k3s1 server --disable=traefik >/dev/null
-            until docker exec k ctr version >/dev/null 2>&1; do sleep 0.3; done
-            [ $mode = warm ] && sleep 40
-            for n in 1 2 3; do
-              echo "== $mode $n"; docker save rancher/mirrored-coredns-coredns:1.15.0 | docker exec -i k ctr -n k8s.io images import - 2>&1 | tail -3
-              docker save rancher/mirrored-coredns-coredns:1.15.0 | docker exec -i k ctr -n k8s.io images import --local - 2>&1 | tail -3
-              sleep 3
-            done
-            docker exec k ctr -n k8s.io images ls -q; docker rm -fv k >/dev/null
+          set +e
+          for i in rancher/mirrored-pause:3.10.2 rancher/mirrored-coredns-coredns:1.15.0 rancher/local-path-provisioner:v0.0.38 rancher/mirrored-library-busybox:1.38.0 rancher/k3s:v1.37.4-k3s1 swaggerapi/petstore3:unstable; do docker pull -q $i; done
+          docker run -d --name kk --privileged --tmpfs /run --tmpfs /var/run --cgroupns private rancher/k3s:v1.37.4-k3s1 server --disable=traefik --disable=coredns --disable=local-storage --disable=metrics-server >/dev/null
+          until docker exec kk ctr version >/dev/null 2>&1; do sleep 0.3; done
+          P=$(docker version -f '{{.Server.Os}}/{{.Server.Arch}}'); echo "platform $P"
+          for i in rancher/mirrored-pause:3.10.2 rancher/mirrored-coredns-coredns:1.15.0 rancher/local-path-provisioner:v0.0.38 rancher/mirrored-library-busybox:1.38.0 swaggerapi/petstore3:unstable; do
+            echo "== $i $(docker save $i | wc -c) with platform $(docker save --platform $P $i | wc -c)"
+            docker save --platform $P $i | docker exec -i kk ctr -n k8s.io images import - 2>&1 | tail -2
+            id=$(echo "FROM $i" | docker build -q -); docker tag $id flat:1; echo "flat $(docker save flat:1 | wc -c)"
+            docker save flat:1 | docker exec -i kk ctr -n k8s.io images import - 2>&1 | tail -2
           done
