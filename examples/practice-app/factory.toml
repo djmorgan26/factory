@@ -65,3 +65,12 @@ env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity":
 [[readiness.probes]]
 use = "api-attack-scan"
 proves = [{ id = "SEC-1", text = "The scan finds nothing at warning level or above" }]
+
+[[readiness.probes]]
+use = "image-contents"
+proves = [{ id = "SEC-2", text = "The image holds no secret and no serious vulnerability that has a fix" }]
+
+[[readiness.probes]]
+use = "breaking-point"
+env = { REQUEST_PATH = "/quote", BODY = '{"items": [{"sku": "apple", "quantity": 2}], "region": "TX"}' }
+climb = { start = 100, most = 800, plan_for = 2000 }

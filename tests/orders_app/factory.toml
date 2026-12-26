@@ -48,3 +48,12 @@ env = { REQUEST_PATH = "/stock" }
 [[readiness.probes]]
 use = "api-attack-scan"
 user = "alice"
+
+[[readiness.probes]]
+use = "breaking-point"
+env = { REQUEST_PATH = "/price" }
+climb = { most = 160, plan_for = 1000 }
+
+[[readiness.probes]]
+use = "long-run"
+env = { REQUEST_PATH = "/price", DURATION = "80s" }

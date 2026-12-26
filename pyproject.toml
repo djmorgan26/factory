@@ -3,6 +3,8 @@ name = "factory"
 version = "0.1.0"
 description = "A software factory: agents turn clear intent into verified software, with evidence for every change."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.9",

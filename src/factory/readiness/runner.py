@@ -14,19 +14,21 @@ import re
 import time
 from base64 import b64encode
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from factory.checks.runner import OUTPUT_LIMIT
 from factory.checks.summarize import summarize
-from factory.config import ConfigError, ProbeSpec, ProjectConfig, ReadinessSpec
+from factory.config import ClimbSpec, ConfigError, ProbeSpec, ProjectConfig, ReadinessSpec
 from factory.contracts import CheckReport, CheckResult
 from factory.evidence.recorder import new_run_id
+from factory.readiness import image_scan
 from factory.readiness import report as reports
-from factory.readiness.cluster import ClusterError, K3sCluster, docker, open_cluster
+from factory.readiness.cluster import ClusterError, K3sCluster, docker, fetch, open_cluster
 from factory.readiness.compare import compare, load_baseline
+from factory.readiness.growth import Reading, judge_growth
 from factory.secrets import open_store, redaction
 
 log = logging.getLogger(__name__)
@@ -40,6 +42,8 @@ SABOTEUR = "factory-saboteur"
 READINESS_DIR = Path(".factory") / "readiness"
 MAX_FILES_BYTES = 900_000  # a ConfigMap holds at most 1 MiB
 POD_START_S = 120
+READ_EVERY_S = 5  # Kubernetes itself measures every 10 to 15 seconds
+MOST_FINDINGS = 25
 SETTLE_S = 2  # a service's address list follows a rollout a moment later
 IMAGE_LINE = re.compile(r"""^[\s-]*"?image"?:\s*["']?([^\s"'#,}]+)""", re.MULTILINE)
 METRICS = re.compile(r"factory-metrics (\{.*?\})")
@@ -50,6 +54,7 @@ SABOTAGE = {
     "scale": "bottleneck",
     "chaos": "drops",
     "security": "unprotected",
+    "image": "planted-key",
     "generic": "errors",
 }
 APP_SECRETS, SIGN_IN = "app-secrets", "factory-sign-in"
@@ -60,6 +65,7 @@ SABOTAGE_WORDS = {
     "bottleneck": "requests let through one at a time",
     "drops": "a quarter of connections cut off",
     "unprotected": "protective headers removed and an old server version shown",
+    "planted-key": "a private key left inside the image",
     "shared": "one caller's answer given to everyone else",
 }
 
@@ -71,6 +77,8 @@ class Outcome:
     output: str
     metrics: dict[str, float]
     problem: str | None = None  # set when the output alone does not explain the status
+    notes: list[str] = field(default_factory=list)  # worth reading even when it passes
+    files: dict[str, bytes] = field(default_factory=dict)  # saved beside the report, by name
 
 
 def run_readiness(
@@ -92,26 +100,33 @@ def run_readiness(
     unknown = set(only or ()) - {p.name for p in spec.probes}
     if unknown:
         raise ConfigError(f"unknown probe: {', '.join(sorted(unknown))}")
-    if sabotage and not spec.is_service:
-        raise ConfigError("--sabotage stands in front of a service, and this project has none")
     if sabotage and against:
         raise ConfigError("a sabotaged app has nothing to compare: use --sabotage or --against")
     before = load_baseline(against, root / READINESS_DIR) if against else {}
     probes = [p for p in spec.probes if not only or p.name in only]
+    if sabotage and not spec.is_service:
+        probes = [p for p in probes if p.kind == "image"]
+        if not probes:
+            raise ConfigError("--sabotage stands in front of a service, and this project has none")
     secrets = read_secrets(root, config)  # a missing one should fail before anything is built
     started, clock = datetime.now(UTC), time.monotonic()
+    folder = root / READINESS_DIR / new_run_id(started)
     image = spec.image or build_image(root, config.project.name, spec)
+    outcomes: dict[str, tuple[CheckResult, dict[str, bytes]]] = {}
     try:
-        with open_cluster(spec, keep_as=slug(config.project.name) if keep else None) as cluster:
-            extra = [spec.sabotage_image] if sabotage or any(p.dependency for p in probes) else []
-            for name in dict.fromkeys([*(p.image or image for p in probes), *extra]):
-                cluster.load_image(name)
-            run = Run(cluster, spec, image, sabotage, secrets)
-            run.deploy(root)
-            results = [compare(run.probe(p), p, before.get(p.name)) for p in probes]
+        for probe in [p for p in probes if p.kind == "image"]:
+            outcomes[probe.name] = scan_image(spec, probe, image, sabotage)
+        in_cluster = [p for p in probes if p.kind != "image"]
+        if in_cluster:
+            outcomes |= run_in_cluster(root, config, in_cluster, image, keep, sabotage, secrets)
     finally:
         if spec.image is None:  # the build cache keeps the next build quick
             docker(["rmi", image], check=False)
+    results = []
+    for probe in probes:
+        result, files = outcomes[probe.name]
+        result.files = reports.save_files(folder, probe.name, files)
+        results.append(compare(result, probe, before.get(probe.name)))
     report = CheckReport(
         subject=f"{config.project.name} {'sabotage' if sabotage else 'readiness'}",
         status="pass" if all(r.status == "pass" for r in results) else "fail",
@@ -119,9 +134,78 @@ def run_readiness(
         duration_s=round(time.monotonic() - clock, 3),
         results=results,
     )
-    folder = root / READINESS_DIR / new_run_id(started)
     reports.save(report, folder)
     return report, folder
+
+
+def run_in_cluster(
+    root: Path,
+    config: ProjectConfig,
+    probes: Sequence[ProbeSpec],
+    image: str,
+    keep: bool,
+    sabotage: bool,
+    secrets: Sequence[dict],
+) -> dict[str, tuple[CheckResult, dict[str, bytes]]]:
+    spec = config.readiness
+    with open_cluster(spec, keep_as=slug(config.project.name) if keep else None) as cluster:
+        extra = [spec.sabotage_image] if sabotage or any(p.dependency for p in probes) else []
+        for name in dict.fromkeys([*(p.image or image for p in probes), *extra]):
+            cluster.load_image(name)
+        run = Run(cluster, spec, image, sabotage, secrets)
+        run.deploy(root)
+        return {p.name: run.probe(p) for p in probes}
+
+
+def scan_image(
+    spec: ReadinessSpec, probe: ProbeSpec, image: str, sabotage: bool
+) -> tuple[CheckResult, dict[str, bytes]]:
+    log.info("probe: %s", probe.name)
+    start = time.monotonic()
+    try:
+        for name in (probe.image, image):
+            fetch(name, spec.mirrors)
+        verdict, parts = image_scan.scan(probe, image, planted=sabotage)
+        outcome = Outcome(
+            "fail" if verdict.problems else "pass",
+            None,
+            "\n".join([*verdict.problems, *verdict.notes]),
+            verdict.metrics,
+            notes=verdict.notes,
+            files={image_scan.PARTS_FILE: parts},
+        )
+        if verdict.problems:
+            shown = verdict.problems[:MOST_FINDINGS]
+            more = len(verdict.problems) - len(shown)
+            outcome.problem = "\n".join([*shown, *([f"and {more} more"] if more else [])])
+    except ClusterError as exc:
+        outcome = Outcome("error", None, "", {}, str(exc))
+    fault = (probe.sabotage or SABOTAGE["image"]) if sabotage else None
+    return result_of(probe, image, outcome, start, fault)
+
+
+def result_of(
+    probe: ProbeSpec, image: str, outcome: Outcome, start: float, fault: str | None
+) -> tuple[CheckResult, dict[str, bytes]]:
+    if fault:
+        outcome = judge_sabotage(outcome, fault)
+    explained = outcome.status == "pass" or probe.kind == "image"
+    summary = [] if explained else summarize("generic", outcome.output)
+    if outcome.problem:
+        summary = [*outcome.problem.splitlines(), *summary]
+    result = CheckResult(
+        name=probe.name,
+        kind=probe.kind,
+        command=[probe.image or image, *probe.command, *probe.args],
+        status=outcome.status,
+        exit_code=outcome.exit_code,
+        duration_s=round(time.monotonic() - start, 3),
+        summary=[*summary, *outcome.notes],
+        output=outcome.output[-OUTPUT_LIMIT:],
+        metrics=outcome.metrics,
+        proves=[] if fault else probe.proves,  # noticing a fault proves nothing else
+    )
+    return result, outcome.files
 
 
 def slug(name: str) -> str:
@@ -228,7 +312,7 @@ class Run:
         self.must("scale", f"deployment/{self.spec.app}", f"--replicas={replicas}")
         return self.settle()
 
-    def probe(self, probe: ProbeSpec) -> CheckResult:
+    def probe(self, probe: ProbeSpec) -> tuple[CheckResult, dict[str, bytes]]:
         log.info("probe: %s", probe.name)
         start = time.monotonic()
         fault = (probe.sabotage or SABOTAGE[probe.kind]) if self.sabotage else None
@@ -245,8 +329,12 @@ class Run:
                 self.stand_in_front(DEPENDENCY_SABOTEUR, service, int(port), "fine", raw=True)
                 self.restart_app()  # connections it already holds would bypass the go-between
             try:
-                small = probe.kind != "scale"
-                outcome = self.run(probe, probe.name) if small else self.scale(probe)
+                if probe.kind == "scale":
+                    outcome = self.scale(probe)
+                elif probe.climb:
+                    outcome = self.climb(probe, probe.climb)
+                else:
+                    outcome = self.run(probe, probe.name)
             finally:
                 if probe.dependency:
                     self.step_aside(service)
@@ -258,23 +346,7 @@ class Run:
                     outcome.problem = f"the app did not recover: {problem}"
         except ClusterError as exc:
             outcome = Outcome("error", None, "", {}, str(exc))
-        if fault:
-            outcome = judge_sabotage(outcome, fault)
-        summary = [] if outcome.status == "pass" else summarize("generic", outcome.output)
-        if outcome.problem:
-            summary = [*outcome.problem.splitlines(), *summary]
-        return CheckResult(
-            name=probe.name,
-            kind=probe.kind,
-            command=[probe.image or self.image, *probe.command, *probe.args],
-            status=outcome.status,
-            exit_code=outcome.exit_code,
-            duration_s=round(time.monotonic() - start, 3),
-            summary=summary,
-            output=outcome.output[-OUTPUT_LIMIT:],
-            metrics=outcome.metrics,
-            proves=[] if fault else probe.proves,  # noticing a fault proves nothing else
-        )
+        return result_of(probe, self.image, outcome, start, fault)
 
     def stand_in_front(
         self, pod: str, service: str, port: int, fault: str, raw: bool = False
@@ -346,6 +418,88 @@ class Run:
         metrics, problem = judge_scale(probe.metric, measured, probe.min_efficiency)
         return Outcome("fail" if problem else "pass", 0, output, metrics, problem)
 
+    def climb(self, probe: ProbeSpec, climb: ClimbSpec) -> Outcome:
+        """Double the rate until the probe fails, then close in on the last that held."""
+        output: list[str] = []
+        best: Outcome | None = None
+        broken: Outcome | None = None
+
+        def holds(rate: int) -> bool:
+            nonlocal best, broken
+            at_rate = probe.model_copy(update={"env": {**probe.env, climb.setting: str(rate)}})
+            for _ in range(2):  # one bad moment is not a breaking point
+                one = self.run(at_rate, f"{probe.name}-{len(output) + 1}")
+                output.append(f"--- {climb.setting} {rate}: {one.status} ---\n{one.output}")
+                if one.status == "error":
+                    raise ClusterError(one.problem or one.output[-500:])
+                if one.status == "pass":
+                    best = one
+                    return True
+                broken = one
+                self.restart_app()  # so work left over does not count against the next rate
+            return False
+
+        held, failed = 0, None
+        rate = climb.start
+        while failed is None and held < climb.most:
+            if holds(rate):
+                held, rate = rate, min(rate * 2, climb.most)
+            else:
+                failed = rate
+        while held and failed and failed > held * (1 + climb.within) and failed - held > 1:
+            middle = (held + failed) // 2
+            if holds(middle):
+                held = middle
+            else:
+                failed = middle
+        metrics = {**(best.metrics if best else {}), "rate_that_held": float(held)}
+        notes, problem = [], None
+        if failed:
+            notes.append(f"broke at {failed} a second: " + "; ".join(broken.output.split("\n")[:2]))
+        else:
+            notes.append(f"still fine at {held} a second, the most it was asked to try")
+        if not held:
+            problem = f"did not hold even at {climb.start} a second"
+        elif held < (climb.at_least or 0):
+            problem = f"held {held} a second at most, and {climb.at_least} is needed"
+        if held and climb.plan_for:
+            needed = replicas_for(climb.plan_for, held, self.replicas, climb.spare)
+            metrics["replicas_to_plan"] = float(needed)
+            notes.append(
+                f"{climb.plan_for} a second would need about {needed} replicas like these. This "
+                f"assumes that each adds as much as the last (more-replicas tests that), that "
+                f"{climb.spare:.0%} of each stays free, that nothing they share runs out first, "
+                "and production machines like this one"
+            )
+        text = "\n".join(output)
+        return Outcome("fail" if problem else "pass", None, text, metrics, problem, notes)
+
+    def usage(self) -> dict[str, dict[str, float]]:
+        """What each of the app's replicas uses right now."""
+        app = json.loads(self.must("get", f"deployment/{self.spec.app}", "-o", "json"))
+        labels = app["spec"]["selector"]["matchLabels"]
+        selector = ",".join(f"{k}={v}" for k, v in labels.items())
+        pods = json.loads(self.must("get", "pods", "-l", selector, "-o", "json"))["items"]
+        nodes = {p["spec"]["nodeName"] for p in pods if p["spec"].get("nodeName")}
+        names = {p["metadata"]["name"] for p in pods}
+        use = {}
+        for node in nodes:
+            path = f"/api/v1/nodes/{node}/proxy/stats/summary"
+            for pod in json.loads(self.must("get", "--raw", path))["pods"]:
+                if pod["podRef"]["name"] in names and pod["podRef"]["namespace"] == NAMESPACE:
+                    parts = pod.get("containers") or []
+                    memory = sum(c.get("memory", {}).get("rssBytes", 0) for c in parts)
+                    cpu = sum(c.get("cpu", {}).get("usageNanoCores", 0) for c in parts)
+                    if memory:
+                        numbers = {"memory_mb": memory / 2**20, "cpu_cores": cpu / 1e9}
+                        use[pod["podRef"]["name"]] = numbers
+        return use
+
+    def restarts(self) -> int:
+        pods = json.loads(self.must("get", "pods", "-o", "json"))["items"]
+        counts = [s.get("restartCount", 0) for p in pods for s in _statuses(p)]
+        return sum(counts)
+
     def run(self, probe: ProbeSpec, name: str) -> Outcome:
         """Run the probe to its end, causing its faults on time."""
         self.must("delete", "pod", name, "--ignore-not-found")
@@ -353,12 +507,22 @@ class Run:
         faults = sorted(probe.faults, key=lambda f: f.at_s)
         notes: list[str] = []
         began, created = None, time.monotonic()
+        readings: list[Reading] = []
+        restarts = self.restarts() if probe.must_not_grow else 0
 
         def finish(status: str, code: int | None, problem: str | None = None) -> Outcome:
             logs = self.kubectl("logs", name, "--tail=-1")[1]
             self.kubectl("delete", "pod", name, "--wait=false", "--grace-period=0")
             output = "\n".join([*notes, logs.strip()])
-            return Outcome(status, code, output, read_metrics(logs), problem)
+            outcome = Outcome(status, code, output, read_metrics(logs), problem)
+            if probe.must_not_grow and status in ("pass", "fail"):
+                found, problems = judge_growth(readings, probe.must_not_grow)
+                if again := self.restarts() - restarts:
+                    problems.append(f"replicas restarted {again} time(s) during the run")
+                outcome.metrics |= found
+                if problems:
+                    outcome.status, outcome.problem = "fail", "\n".join(problems)
+            return outcome
 
         while True:
             state = pod_state(self.must("get", "pod", name, "-o", "json"))
@@ -373,6 +537,9 @@ class Run:
                 began = began or now
                 if now - began > probe.timeout_s:
                     return finish("timeout", None, f"timed out after {probe.timeout_s}s")
+                last = readings[-1][0] if readings else -READ_EVERY_S
+                if probe.must_not_grow and now - began - last >= READ_EVERY_S:
+                    readings.append((now - began, self.usage()))
                 while faults and now - began >= faults[0].at_s:
                     fault = faults.pop(0)
                     if fault.dependency:
@@ -624,9 +791,17 @@ def judge_scale(
     return metrics, problem
 
 
+def replicas_for(target: int, held: int, replicas: int, spare: float) -> int:
+    """How many replicas carry a target rate, keeping a share of each one free."""
+    return math.ceil(target / (held / replicas * (1 - spare)))
+
+
 def pod_state(text: str) -> dict:
-    statuses = json.loads(text).get("status", {}).get("containerStatuses") or [{}]
-    return statuses[0].get("state") or {}
+    return next((s.get("state") or {} for s in _statuses(json.loads(text))), {})
+
+
+def _statuses(pod: dict) -> list[dict]:
+    return pod.get("status", {}).get("containerStatuses") or []
 
 
 def read_metrics(output: str) -> dict[str, float]:

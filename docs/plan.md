@@ -279,7 +279,6 @@ The review starts as a checklist the owner and an agent run together, and become
 
 | Question | Needed by |
 |---|---|
-| License: Apache-2.0 for adoption, or an open-core split for selling | Before the repo goes public |
 | Public repo now or later | Phase 0 |
 | First real project after the practice app | Phase 1 |
 | Which hosted cloud for the phase 6 demo (Azure to match enterprise buyers, or the cheapest) | Phase 5 |

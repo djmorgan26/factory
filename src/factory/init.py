@@ -202,6 +202,10 @@ def _readiness(found: Found, image: str | None) -> list[str]:
         'use = "more-replicas"',
         'env = { REQUEST_PATH = "/" }',
         "",
+        "[[readiness.probes]]",
+        'use = "image-contents"',
+        '# accept = [{ id = "CVE-...", reason = "why it is safe here", until = 2027-01-31 }]',
+        "",
     ]
     if found.schema:
         for probe in ("odd-input", "api-attack-scan"):

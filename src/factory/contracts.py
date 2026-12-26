@@ -68,6 +68,9 @@ class CheckResult(Contract):
     proves: list[Criterion] = Field(
         default_factory=list, description="The requirements this check proves"
     )
+    files: list[str] = Field(
+        default_factory=list, description="What it saved, as paths beside the report"
+    )
 
 
 class CheckReport(Contract):

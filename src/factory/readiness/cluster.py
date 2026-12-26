@@ -17,6 +17,7 @@ import time
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from typing import IO
 
 from factory.config import ReadinessSpec
 from factory.sandbox.docker import docker_ready
@@ -56,10 +57,15 @@ class ClusterError(Exception):
 
 
 def docker(
-    args: Sequence[str], *, stdin: bytes | None = None, timeout: float = 120, check: bool = True
+    args: Sequence[str],
+    *,
+    stdin: bytes | IO[bytes] | None = None,
+    timeout: float = 120,
+    check: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
     try:
-        proc = subprocess.run(["docker", *args], input=stdin, capture_output=True, timeout=timeout)
+        given = {"input": stdin} if stdin is None or isinstance(stdin, bytes) else {"stdin": stdin}
+        proc = subprocess.run(["docker", *args], capture_output=True, timeout=timeout, **given)
     except subprocess.TimeoutExpired:
         raise ClusterError(f"docker {args[0]} timed out after {timeout:.0f}s") from None
     if check and proc.returncode != 0:
@@ -86,6 +92,34 @@ def fetch(image: str, mirrors: dict[str, str]) -> None:
     docker(["pull", "--quiet", source], timeout=1200)
     if source != image and "@" not in image:
         docker(["tag", source, image])
+
+
+@contextmanager
+def saved(image: str) -> Iterator[IO[bytes]]:
+    """The image as an archive, streamed so it never has to fit in memory or on disk."""
+    save = subprocess.Popen(
+        ["docker", "save", image], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    try:
+        yield save.stdout
+    finally:
+        save.stdout.close()
+        save.wait()
+
+
+@contextmanager
+def complete_copy(image: str, recipe: str | None = None) -> Iterator[str]:
+    """A freshly built copy, removed afterwards. Unchanged unless a recipe says otherwise.
+
+    Some Docker versions (29.4 for one) save certain images without their content. The
+    archive of a copy is complete.
+    """
+    copy = f"factory-copy:{uuid.uuid4().hex[:12]}"
+    docker(["build", "--quiet", "--tag", copy, "-"], stdin=(recipe or f"FROM {image}").encode())
+    try:
+        yield copy
+    finally:
+        docker(["rmi", copy], check=False)
 
 
 def image_size(image: str) -> int | None:
@@ -130,14 +164,8 @@ class K3sCluster:
         log.info("copying %s into the cluster", image)
         if self._import(image) is None:
             return
-        # Some Docker versions (29.4 for one) save certain images without their content.
-        # Building an unchanged copy gives an archive that is complete.
-        copy = f"factory-copy:{uuid.uuid4().hex[:12]}"
-        docker(["build", "--quiet", "--tag", copy, "-"], stdin=f"FROM {image}".encode())
-        try:
+        with complete_copy(image) as copy:
             problem = self._import(copy)
-        finally:
-            docker(["rmi", copy], check=False)
         if problem:
             raise ClusterError(f"could not copy {image} into the cluster: {problem}")
         names = ["/".join(full_name(name)) for name in (copy, image)]
@@ -146,17 +174,12 @@ class K3sCluster:
 
     def _import(self, image: str) -> str | None:
         """Returns what went wrong, or None."""
-        save = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE)
-        done = subprocess.run(
-            ["docker", "exec", "-i", self.name, *CTR, "images", "import", "-"],
-            stdin=save.stdout,
-            capture_output=True,
-            timeout=900,
-        )
-        save.stdout.close()
-        if save.wait() == 0 and done.returncode == 0:
+        with saved(image) as archive:
+            command = ["exec", "-i", self.name, *CTR, "images", "import", "-"]
+            done = docker(command, stdin=archive, timeout=900, check=False)
+        if done.returncode == 0:
             return None
-        return done.stderr.decode("utf-8", "replace").strip()[-1500:] or "docker save failed"
+        return done.stderr.decode("utf-8", "replace").strip()[-1500:]
 
     def load_system_images(self, spec: ReadinessSpec) -> None:
         """Straight after the start, so they are there when the cluster first asks for them."""
