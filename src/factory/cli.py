@@ -14,13 +14,22 @@ from pydantic import SecretStr
 
 from factory import __version__, evals, init, render, stack
 from factory.checks import run_checks
+from factory.checks.sabotage import check_tests
 from factory.config import ConfigError, load_config, probe_catalog
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
 from factory.evidence.recorder import run_dir
 from factory.loop import run_loop
-from factory.readiness import ClusterError, image_size, images, prune_clusters, run_readiness
+from factory.readiness import (
+    ClusterError,
+    evidence,
+    image_size,
+    images,
+    prune_clusters,
+    run_readiness,
+)
+from factory.readiness.runner import READINESS_DIR
 from factory.review import create_reviewer
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
@@ -39,7 +48,11 @@ def _print_json(data: object) -> None:
 
 def cmd_check(args: argparse.Namespace) -> int:
     root = Path(args.path).resolve()
-    report = run_checks(root, load_config(root), only=args.only)
+    config = load_config(root)
+    if args.sabotage:
+        report = check_tests(root, config, base=args.base)
+    else:
+        report = run_checks(root, config, only=args.only)
     if args.json:
         print(report.model_dump_json(indent=2))
     else:
@@ -175,6 +188,33 @@ def cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _evidence_folder(args: argparse.Namespace) -> Path:
+    if args.folder:
+        return Path(args.folder).resolve()
+    return evidence.newest(Path(args.root).resolve(), READINESS_DIR)
+
+
+def cmd_readiness_sign(args: argparse.Namespace) -> int:
+    config = load_config(Path(args.root).resolve())
+    print(f"signed: {evidence.sign(config, _evidence_folder(args))}")
+    return EXIT_OK
+
+
+def cmd_readiness_verify(args: argparse.Namespace) -> int:
+    config = load_config(Path(args.root).resolve())
+    folder = _evidence_folder(args)
+    problems = evidence.verify(config, folder, args.repository, args.identity, args.issuer)
+    if problems:
+        print("\n".join(f"  FAIL  {problem}" for problem in problems))
+        return EXIT_FAIL
+    print("\n".join(evidence.summary(folder)))
+    signer = args.repository or args.identity
+    print(f"nothing was changed, signed by {signer}" if signer else "nothing was changed")
+    if not signer:
+        print("who made it was not checked: name the signer with --repository or --identity")
+    return EXIT_OK
+
+
 def cmd_readiness_prune(args: argparse.Namespace) -> int:
     print(f"removed {prune_clusters()} local clusters")
     return EXIT_OK
@@ -304,6 +344,12 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="run a project's checks from its factory.toml")
     check.add_argument("path", nargs="?", default=".", help="project root (default: .)")
     check.add_argument("--only", nargs="+", metavar="NAME", help="run only these checks")
+    check.add_argument(
+        "--sabotage",
+        action="store_true",
+        help="break the lines you changed, in a sandbox, and see whether your tests notice",
+    )
+    check.add_argument("--base", metavar="REF", help="with --sabotage: changed since this branch")
     check.add_argument("--json", action="store_true", help="print the check report as JSON")
     check.add_argument("-v", "--verbose", action="store_true", help="include full output")
     check.set_defaults(func=cmd_check)
@@ -394,6 +440,16 @@ def build_parser() -> argparse.ArgumentParser:
     r_images = ready_sub.add_parser("images", help="every image a run needs, to approve or mirror")
     r_images.add_argument("--root", default=".", help="project root (default: .)")
     r_images.set_defaults(func=cmd_readiness_images)
+    r_sign = ready_sub.add_parser("sign", help="sign the evidence of a run, without a stored key")
+    r_verify = ready_sub.add_parser("verify", help="check that a run's evidence was not edited")
+    for command in (r_sign, r_verify):
+        command.add_argument("folder", nargs="?", help="a run's report folder (default: newest)")
+        command.add_argument("--root", default=".", help="project root (default: .)")
+    r_sign.set_defaults(func=cmd_readiness_sign)
+    r_verify.add_argument("--repository", metavar="OWNER/REPO", help="signed by its GitHub CI")
+    r_verify.add_argument("--identity", help="signed by this person or workflow")
+    r_verify.add_argument("--issuer", help="with --identity: who vouched for it, as a URL")
+    r_verify.set_defaults(func=cmd_readiness_verify)
     r_prune = ready_sub.add_parser("prune", help="remove every local cluster the factory made")
     r_prune.set_defaults(func=cmd_readiness_prune)
 

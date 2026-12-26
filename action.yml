@@ -16,6 +16,9 @@ inputs:
   sabotage:
     description: "'true' breaks the app on purpose; a probe passes only if it notices"
     default: "false"
+  sign:
+    description: "'true' signs the evidence with Sigstore, without a stored key. The job needs `id-token: write`. The signature, with the repository's name, goes into a public log"
+    default: "false"
   report-name:
     description: Name of the uploaded report. Must differ between jobs in one run
     default: readiness
@@ -40,6 +43,14 @@ runs:
         if [ -n "$AGAINST" ]; then args+=(--against "$AGAINST"); fi
         if [ "$SABOTAGE" = true ]; then args+=(--sabotage); fi
         uvx --from "$FACTORY" factory readiness run "${args[@]}"
+
+    - name: Sign the evidence
+      if: always() && inputs.sign == 'true' && inputs.sabotage != 'true'
+      shell: bash
+      env:
+        FACTORY: ${{ github.action_path }}
+        ROOT: ${{ inputs.root }}
+      run: uvx --from "$FACTORY" factory readiness sign --root "$ROOT"
 
     - name: Show the result on the run page
       if: always()

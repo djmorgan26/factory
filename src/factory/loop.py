@@ -9,6 +9,7 @@ machine can help them pass.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from factory.checks import run_checks_in
+from factory.checks.sabotage import changed_lines, sabotage
 from factory.config import LoopSpec, ProjectConfig
 from factory.contracts import CheckReport, RunRecord, StopReason, Task, Usage, WorkerResult
 from factory.evidence.recorder import RunRecorder
@@ -105,7 +107,14 @@ def check_diff(
         )
         if not applied.ok:
             raise SandboxError(f"the worker's diff does not apply: {applied.output.strip()}")
-        return run_checks_in(sandbox, config, subject)
+        report = run_checks_in(sandbox, config, subject)
+        if config.sabotage.required and report.status == "pass":
+            started = time.monotonic()
+            result = sabotage(sandbox, config, changed_lines(diff))
+            report.results.append(result)
+            report.status = "pass" if result.status == "pass" else "fail"
+            report.duration_s = round(report.duration_s + time.monotonic() - started, 3)
+        return report
 
 
 def find_problems(spec: LoopSpec, result: WorkerResult, report: CheckReport) -> list[str]:

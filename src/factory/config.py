@@ -148,6 +148,38 @@ class LoopSpec(_Spec):
     )
 
 
+class SabotageSpec(_Spec):
+    """`factory check --sabotage`: break changed lines and see whether the tests notice."""
+
+    check: str = Field(default="test", description="The check that runs the tests")
+    base: str = Field(default="origin/main", description="Lines changed since here are broken")
+    min_noticed: float = Field(
+        default=0.8,
+        ge=0,
+        le=1,
+        description="Share the tests must notice. Not 1.0: some breaks change nothing visible",
+    )
+    required: bool = Field(
+        default=False, description="The loop sends unnoticed breaks back to the worker"
+    )
+    timeout_s: int = Field(default=600, gt=0, description="Then it reports what it did not try")
+    per_line: int = Field(default=5, gt=0, description="Most breaks on one line; Python only")
+    exclude: list[str] = Field(
+        default_factory=lambda: [
+            *("tests/*", "*/tests/*", "test_*.py", "*_test.py", "conftest.py"),
+            *("*.test.*", "*.spec.*", "*/__tests__/*", "*.d.ts", "*.config.*"),
+        ],
+        description="Files that are not broken; matches the whole path or the name",
+    )
+    python_tool: list[str] = Field(
+        default_factory=lambda: ["uvx", "--quiet", "--from", "cosmic-ray==8.9.0"],
+        description="What comes before the cosmic-ray command",
+    )
+    javascript_tool: list[str] = Field(
+        default_factory=lambda: ["npx", "--yes", "@stryker-mutator/core@10.2.0"]
+    )
+
+
 class ReviewSpec(_Spec):
     """A second model that sees only the task, the diff and the check results."""
 
@@ -475,16 +507,51 @@ class SecretsSpec(_Spec):
         return self
 
 
+class EvidenceSpec(_Spec):
+    signing_tool: list[str] = Field(
+        default_factory=lambda: ["uvx", "--quiet", "sigstore@4.6.0"],
+        description="The Sigstore command that signs and verifies evidence",
+    )
+
+
 class ProjectConfig(_Spec):
     project: ProjectSpec
+    requirements: list[Criterion] = Field(
+        default_factory=list,
+        description="What the project must do. Probes prove them by ID, and a report shows "
+        "which are proven, failed or not tested",
+    )
     checks: list[CheckSpec] = Field(default_factory=list)
     tasks: TasksSpec | None = None
     sandbox: SandboxSpec = Field(default_factory=SandboxSpec)
     workers: WorkersSpec = Field(default_factory=WorkersSpec)
     loop: LoopSpec = Field(default_factory=LoopSpec)
     review: ReviewSpec = Field(default_factory=ReviewSpec)
+    sabotage: SabotageSpec = Field(default_factory=SabotageSpec)
     readiness: ReadinessSpec | None = None
     secrets: SecretsSpec = Field(default_factory=SecretsSpec)
+    evidence: EvidenceSpec = Field(default_factory=EvidenceSpec)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _requirements_by_id(cls, data: object) -> object:
+        """Lets a probe say `proves = ["LOAD-1"]` when the project lists that requirement."""
+        if not isinstance(data, dict) or not isinstance(data.get("readiness"), dict):
+            return data
+        rows = [r for r in data.get("requirements") or [] if isinstance(r, dict)]
+        listed = {r.get("id"): r for r in rows}
+        if len(listed) != len(rows):
+            raise ValueError("requirement IDs must be unique")
+        probes = []
+        for probe in data["readiness"].get("probes") or []:
+            if isinstance(probe, dict) and isinstance(probe.get("proves"), list):
+                missing = [p for p in probe["proves"] if isinstance(p, str) and p not in listed]
+                if missing:
+                    raise ValueError(f"{', '.join(missing)} is not in [[requirements]]")
+                proves = [listed[p] if isinstance(p, str) else p for p in probe["proves"]]
+                probe = {**probe, "proves": proves}
+            probes.append(probe)
+        return {**data, "readiness": {**data["readiness"], "probes": probes}}
 
     @model_validator(mode="after")
     def _unique_check_names(self) -> ProjectConfig:

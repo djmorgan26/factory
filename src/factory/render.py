@@ -36,6 +36,8 @@ def check_report(report: CheckReport, verbose: bool = False) -> str:
         if verbose and r.output.strip():
             lines.append("            --- output ---")
             lines.extend(f"            {ln}" for ln in r.output.rstrip().splitlines())
+    missing = [f"{c.id}: {c.text}" for c in report.requirements if c.status == "untested"]
+    lines += [f"  not tested: {text}" for text in missing]
     return "\n".join(lines)
 
 

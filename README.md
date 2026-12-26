@@ -44,6 +44,14 @@ With a model (any OpenAI-compatible address, set under `[workers.model]` in `fac
 uv run factory work T01 --worker deepagents --root examples/practice-app
 ```
 
+### Check that your tests check something
+
+```bash
+uv run factory check --sabotage
+```
+
+This breaks each line you changed, one small way at a time, in a sandbox, and lists every break your tests did not notice. It works for Python, JavaScript and TypeScript. Settings go under `[sabotage]`; with `required = true` an agent has to fix weak tests before its work passes. The sandbox must be allowed to reach PyPI or npm.
+
 ### Test any app
 
 Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. You need Docker, not Kubernetes knowledge. In your own project:
@@ -73,6 +81,8 @@ uvx --from git+https://github.com/djmorgan26/factory factory readiness run
 - **Breaking point:** `breaking-point` raises the rate until the app fails, and works out how many replicas a target rate would need.
 - **Slow leaks:** `long-run` fails when a replica keeps using more memory or CPU.
 - **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
+- **Requirements:** list them once as `[[requirements]]` with an ID and text, and let probes say `proves = ["LOAD-1"]`. Every report shows which are proven, failed or not tested.
+- **Proof for others:** each run also writes evidence with the exact image, limits and results. `factory readiness verify` shows whether anything was edited. With `sign: "true"` in the GitHub Action it is signed by the workflow itself, with no key to store, and `--repository owner/name` checks who signed. Sigstore's log is public, so it shows the repository's name.
 
 - **Company registries:** `factory readiness images` lists every image a run needs. To pull them from your own registry, add `mirrors = { "docker.io" = "registry.example.com/dockerhub" }`; Docker's own sign-in is used.
 

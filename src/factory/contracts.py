@@ -73,6 +73,18 @@ class CheckResult(Contract):
     )
 
 
+CriterionStatus = Literal["pass", "fail", "untested"]
+
+
+class CriterionResult(Contract):
+    """Whether a criterion is proven, from the tests tagged with its ID."""
+
+    id: str
+    text: str
+    status: CriterionStatus = Field(description="untested: no test tagged with it passed or failed")
+    tests: list[str] = Field(description="Test IDs tagged with this criterion")
+
+
 class CheckReport(Contract):
     """Every check run against one subject (a repo, or a task's staged copy)."""
 
@@ -82,6 +94,9 @@ class CheckReport(Contract):
     started_at: datetime
     duration_s: float
     results: list[CheckResult]
+    requirements: list[CriterionResult] = Field(
+        default_factory=list, description="Every requirement the project lists, tested or not"
+    )
 
 
 class Usage(Contract):
@@ -145,16 +160,6 @@ class TaskAttempt(Contract):
 # checks, ending in a run record and an evidence manifest (an in-toto Statement).
 
 RunStatus = Literal["running", "pass", "fail", "error"]
-CriterionStatus = Literal["pass", "fail", "untested"]
-
-
-class CriterionResult(Contract):
-    """Whether a criterion is proven, from the tests tagged with its ID."""
-
-    id: str
-    text: str
-    status: CriterionStatus = Field(description="untested: no test tagged with it passed or failed")
-    tests: list[str] = Field(description="Test IDs tagged with this criterion")
 
 
 class Round(Contract):
@@ -251,6 +256,8 @@ class CheckRan(Contract):
     reason: str = Field(description="Why this check ran")
     command: list[str]
     duration_s: float
+    limits: dict[str, str] = Field(default_factory=dict, description="What it was held to")
+    metrics: dict[str, float] = Field(default_factory=dict, description="What it measured")
 
 
 class Approval(Contract):
@@ -276,10 +283,15 @@ class EvidencePredicate(Contract):
     model: str | None = None
     trace_id: str | None = None
     approvals: list[Approval] = Field(default_factory=list)
-    run_record: ResourceDescriptor = Field(description="run.json, by path and sha256")
+    tools: list[ResourceDescriptor] = Field(
+        default_factory=list, description="Images that did the testing, by digest"
+    )
+    source: ResourceDescriptor | None = Field(default=None, description="The commit tested")
+    run_record: ResourceDescriptor = Field(description="The full record, by path and sha256")
     signature: Literal["unsigned"] = Field(
         default="unsigned",
-        description="Signing (Sigstore) comes later; until then only digests are checked",
+        description="This file cannot hold its own signature. If it was signed, that stands "
+        "beside it in a .sigstore.json file",
     )
 
 

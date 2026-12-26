@@ -75,6 +75,14 @@
           },
           "title": "Results",
           "type": "array"
+        },
+        "requirements": {
+          "description": "Every requirement the project lists, tested or not",
+          "items": {
+            "$ref": "#/$defs/CriterionResult"
+          },
+          "title": "Requirements",
+          "type": "array"
         }
       },
       "required": [

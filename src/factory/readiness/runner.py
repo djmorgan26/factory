@@ -24,7 +24,7 @@ from factory.checks.summarize import summarize
 from factory.config import ClimbSpec, ConfigError, ProbeSpec, ProjectConfig, ReadinessSpec
 from factory.contracts import CheckReport, CheckResult
 from factory.evidence.recorder import new_run_id
-from factory.readiness import image_scan
+from factory.readiness import evidence, image_scan
 from factory.readiness import report as reports
 from factory.readiness.cluster import ClusterError, K3sCluster, docker, fetch, open_cluster
 from factory.readiness.compare import compare, load_baseline
@@ -119,6 +119,10 @@ def run_readiness(
         in_cluster = [p for p in probes if p.kind != "image"]
         if in_cluster:
             outcomes |= run_in_cluster(root, config, in_cluster, image, keep, sabotage, secrets)
+        app = evidence.image_descriptor(image)
+        used = [p.image for p in probes if p.image]
+        used += [spec.cluster_image] if in_cluster else []
+        tools = [evidence.image_descriptor(name) for name in dict.fromkeys(used)]
     finally:
         if spec.image is None:  # the build cache keeps the next build quick
             docker(["rmi", image], check=False)
@@ -133,8 +137,11 @@ def run_readiness(
         started_at=started,
         duration_s=round(time.monotonic() - clock, 3),
         results=results,
+        requirements=[] if sabotage else evidence.requirement_results(config, results),
     )
     reports.save(report, folder)
+    if not sabotage:  # a broken app proves nothing about the real one
+        evidence.write(root, config, report, folder, app, tools)
     return report, folder
 
 
