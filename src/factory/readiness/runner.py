@@ -160,18 +160,22 @@ class Run:
         app = next((o for o in found if o["metadata"]["name"] == spec.app), None)
         if app is None:
             raise ConfigError(f"no Deployment named {spec.app!r} in {spec.manifests}")
-        app["spec"]["template"]["spec"]["containers"][0]["image"] = self.image
+        placeholder = app["spec"]["template"]["spec"]["containers"][0]["image"]
         self.replicas = app["spec"].get("replicas", 1)
         for obj in objects:
             obj["metadata"].pop("namespace", None)
         for container in containers(objects):
+            if container["image"] == placeholder:  # workers and jobs often share the app's image
+                container["image"] = self.image
             self.cluster.load_image(container["image"])
             container["imagePullPolicy"] = "Never"
         body = {"apiVersion": "v1", "kind": "List", "items": objects}
         self.must("apply", "-f", "-", stdin=json.dumps(body))
-        problem = self.settle()
-        if problem:
-            raise ClusterError(f"the app did not start: {problem}")
+        others = [o for o in objects if o["kind"] in ("Deployment", "StatefulSet") and o is not app]
+        for name in [f"{o['kind'].lower()}/{o['metadata']['name']}" for o in others]:
+            self.wait_for(name)
+        self.wait_for(f"deployment/{spec.app}")
+        time.sleep(SETTLE_S)
 
     def manifests(self, folder: Path) -> list[dict]:
         files = manifest_files(folder)
@@ -181,14 +185,24 @@ class Run:
 
     def settle(self) -> str | None:
         """Wait until every replica is ready. Returns what is wrong if that never happens."""
-        limit, app = self.spec.app_start_timeout_s, f"deployment/{self.spec.app}"
-        wait = ["rollout", "status", app, f"--timeout={limit}s"]
+        problem = self.rollout(f"deployment/{self.spec.app}")
+        if problem is None:
+            time.sleep(SETTLE_S)
+        return problem
+
+    def wait_for(self, workload: str) -> None:
+        problem = self.rollout(workload)
+        if problem:
+            raise ClusterError(f"{workload} did not start: {problem}")
+
+    def rollout(self, workload: str) -> str | None:
+        limit = self.spec.app_start_timeout_s
+        wait = ["rollout", "status", workload, f"--timeout={limit}s"]
         code, output = self.kubectl(*wait, timeout=limit + 30)
         if code == 0:
-            time.sleep(SETTLE_S)
             return None
         pods = self.kubectl("get", "pods")[1]
-        logs = self.kubectl("logs", app, "--tail=10")[1]
+        logs = self.kubectl("logs", workload, "--tail=10")[1]
         return f"{output.strip()}\n{pods}\n{logs}"
 
     def scale_to(self, replicas: int) -> str | None:
