@@ -12,17 +12,22 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
-from factory import __version__, render, stack
+from factory import __version__, evals, init, render, stack
 from factory.checks import run_checks
-from factory.config import ConfigError, load_config
+from factory.config import ConfigError, load_config, probe_catalog
 from factory.contracts import CONTRACTS
 from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
+from factory.evidence.recorder import run_dir
+from factory.loop import run_loop
+from factory.readiness import ClusterError, prune_clusters, run_readiness
+from factory.review import create_reviewer
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
 from factory.secrets.base import check_name
 from factory.secrets.redaction import RedactFilter
-from factory.tasks import expectation, find_task, load_tasks, verify
+from factory.tasks import expectation, find_task, load_task_file, load_tasks, verify
+from factory.workers import WorkerError, adapter_names, create_worker
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "contracts"
@@ -85,6 +90,78 @@ def cmd_task_verify(args: argparse.Namespace) -> int:
         if report.status != "pass":
             status = EXIT_FAIL
     return status
+
+
+def cmd_work(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    config = load_config(root)
+    file = Path(args.task)
+    task = load_task_file(file) if file.is_file() else find_task(root, config, args.task).task
+    update = {"adapter": args.worker} if args.worker else {}
+    worker = create_worker(config.workers.model_copy(update=update))
+    outcome = run_loop(root, config, task, worker, reviewer=create_reviewer(config.review))
+    record = outcome.record
+    if args.json:
+        print(record.model_dump_json(indent=2))
+    else:
+        for r in record.rounds:
+            print(f"round {r.number}: {'holds' if not r.findings else 'not yet'}")
+            for finding in r.findings:
+                print("  " + finding.replace("\n", "\n  "))
+        print(f"{task.title}: {record.status} ({record.stop_reason})")
+        print(f"diff and evidence: {run_dir(root, record.run_id)}")
+    return EXIT_OK if outcome.passed else EXIT_FAIL
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    config = load_config(root)
+    bundles = load_tasks(root, config)
+    if args.tasks:
+        bundles = [find_task(root, config, task_id) for task_id in args.tasks]
+    workers = args.workers or [config.workers.adapter or ""]
+    if not all(workers):
+        raise WorkerError(f"name the workers to compare: {', '.join(adapter_names())}")
+    report = evals.run_eval(
+        root, config, bundles, workers, repeat=args.repeat, scripted=args.scripted
+    )
+    before = evals.load_eval(Path(args.against)) if args.against else evals.previous(root, report)
+    print(report.model_dump_json(indent=2) if args.json else evals.render(report, before))
+    passed = all(a.status == "pass" for a in report.attempts)
+    return EXIT_OK if passed or not args.scripted else EXIT_FAIL
+
+
+def cmd_readiness_run(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    report, folder = run_readiness(
+        root, load_config(root), only=args.only, keep=args.keep, sabotage=args.sabotage
+    )
+    if args.json:
+        print(report.model_dump_json(indent=2))
+    else:
+        print(render.check_report(report, verbose=args.verbose))
+        print(f"report: {folder / 'report.html'}")
+    return EXIT_OK if report.status == "pass" else EXIT_FAIL
+
+
+def cmd_readiness_list(args: argparse.Namespace) -> int:
+    print(render.readiness_catalog(probe_catalog()))
+    return EXIT_OK
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    path, found = init.write(Path(args.path), args.image, args.port, args.openapi)
+    print(f"found: {', '.join(found.notes) or 'nothing it knows'}")
+    print(f"wrote {path}")
+    steps = ["factory check"] if found.checks else ["add your test command to [[checks]]"]
+    steps += ["factory readiness run (needs Docker)"] if found.port else []
+    print("\n".join(f"next: {step}" for step in steps))
+    return EXIT_OK
+
+
+def cmd_readiness_prune(args: argparse.Namespace) -> int:
+    print(f"removed {prune_clusters()} local clusters")
+    return EXIT_OK
 
 
 def cmd_sandbox_run(args: argparse.Namespace) -> int:
@@ -233,6 +310,69 @@ def build_parser() -> argparse.ArgumentParser:
     ver.add_argument("--json", action="store_true")
     ver.set_defaults(func=cmd_task_verify)
 
+    work = sub.add_parser(
+        "work",
+        help="let an agent work on one task until its checks hold",
+        description="Leaves a diff and evidence under .factory/runs. Your files do not change.",
+    )
+    work.add_argument("task", metavar="TASK", help="a task.toml file, or the id of a known task")
+    work.add_argument("--root", default=".", help="project root (default: .)")
+    work.add_argument("--worker", metavar="NAME", help="agent harness (default: from config)")
+    work.add_argument("--json", action="store_true", help="print the run record as JSON")
+    work.set_defaults(func=cmd_work)
+
+    ev = sub.add_parser(
+        "eval",
+        help="give the same tasks to several agent harnesses and compare them",
+        description="Example: factory eval --root examples/practice-app --workers deepagents pi",
+    )
+    ev.add_argument("--root", default=".", help="project root (default: .)")
+    ev.add_argument("--workers", nargs="+", metavar="NAME", help="default: the configured one")
+    ev.add_argument("--tasks", nargs="+", metavar="ID", help="default: every task")
+    ev.add_argument("--repeat", type=int, default=1, help="attempts per task and worker")
+    ev.add_argument("--against", metavar="FILE", help="compare with this report, not the last one")
+    ev.add_argument(
+        "--scripted",
+        action="store_true",
+        help="use a free stand-in model that replays the known fixes, to test the plumbing",
+    )
+    ev.add_argument("--json", action="store_true")
+    ev.set_defaults(func=cmd_eval)
+
+    start = sub.add_parser(
+        "init",
+        help="look at a project and write a factory.toml that works for it",
+        description="Never overwrites a file. Example: factory init --image nginx:1.29 --port 80",
+    )
+    start.add_argument("path", nargs="?", default=".", help="project root (default: .)")
+    start.add_argument("--image", metavar="NAME:TAG", help="test this image, not a Dockerfile")
+    start.add_argument("--port", type=int, help="the app's HTTP port")
+    start.add_argument("--openapi", metavar="PATH", help="where the app serves its schema")
+    start.set_defaults(func=cmd_init)
+
+    ready = sub.add_parser(
+        "readiness", help="load, scale, chaos, property and security tests on local Kubernetes"
+    )
+    ready_sub = ready.add_subparsers(required=True, metavar="COMMAND")
+    r_run = ready_sub.add_parser("run", help="deploy the app to a local cluster and probe it")
+    r_run.add_argument("--root", default=".", help="project root (default: .)")
+    r_run.add_argument("--only", action="append", metavar="PROBE", help="run just this probe")
+    r_run.add_argument(
+        "--keep", action="store_true", help="leave the cluster running and reuse it next time"
+    )
+    r_run.add_argument(
+        "--sabotage",
+        action="store_true",
+        help="break the app on purpose; a probe passes only if it notices",
+    )
+    r_run.add_argument("--json", action="store_true")
+    r_run.add_argument("--verbose", action="store_true", help="show full output")
+    r_run.set_defaults(func=cmd_readiness_run)
+    r_list = ready_sub.add_parser("list", help="ready-made probes and the question each answers")
+    r_list.set_defaults(func=cmd_readiness_list)
+    r_prune = ready_sub.add_parser("prune", help="remove every local cluster the factory made")
+    r_prune.set_defaults(func=cmd_readiness_prune)
+
     sandbox = sub.add_parser("sandbox", help="run commands in an isolated copy of a project")
     sandbox_sub = sandbox.add_subparsers(dest="sandbox_command", required=True, metavar="ACTION")
     run = sandbox_sub.add_parser(
@@ -294,11 +434,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="[factory] %(message)s")
+    for name in ("httpx", "httpx2"):  # HTTP clients log one line per model call
+        logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("langchain_openai").setLevel(logging.ERROR)
     for handler in logging.getLogger().handlers:
         handler.addFilter(RedactFilter())
     try:
         return args.func(args)
-    except (ConfigError, SandboxError, SecretError) as exc:
+    except (ConfigError, SandboxError, SecretError, WorkerError, ClusterError) as exc:
         print(f"error: {redact(str(exc))}", file=sys.stderr)
         return EXIT_USAGE
 

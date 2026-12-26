@@ -1,8 +1,9 @@
 """PreToolUse hook: stop shell commands that break this repo's rules.
 
 Denies pushes to protected branches, approving pull request reviews,
-Terraform changes outside a break-glass stack, and em or en dashes in commit
-or GitHub text. Asks before changing a break-glass stack. Reads Claude Code,
+Terraform changes outside a break-glass stack, Kubernetes changes that do not name
+their cluster, and em or en dashes in commit or GitHub text. Asks before changing a
+break-glass stack, or aiming a load or attack tool at another machine. Reads Claude Code,
 Codex and Copilot payloads. It guards against mistakes, not attacks
 (server-side rules are the boundary), so anything it cannot parse is allowed.
 Standard library only.
@@ -28,6 +29,14 @@ TF_STATE_MUTATING = {"rm", "mv", "push", "replace-provider"}
 GH_API_VALUE_OPTS = {"-X", "--method", "-H", "--header", "-q", "--jq", "-t", "--template"}
 GH_API_VALUE_OPTS |= {"--hostname", "--cache", "-p", "--preview", "-f", "-F", "--input"}
 GH_API_VALUE_OPTS |= {"--field", "--raw-field"}
+KUBE_READS = {"get", "describe", "logs", "explain", "version", "config", "top", "diff", "wait"}
+KUBE_READS |= {"api-resources", "api-versions", "cluster-info", "auth", "completion", "events"}
+KUBE_READS |= {"template", "lint", "show", "list", "ls", "status", "history", "search", "repo"}
+KUBE_READS |= {"kustomize", "help", "env", "pull", "package", "dependency"}
+KUBE_TARGETS = ("--context", "--kube-context", "--kubeconfig")
+TRAFFIC_TOOLS = {"k6", "locust", "wrk", "hey", "ab", "vegeta", "nuclei", "nikto", "sqlmap"}
+TRAFFIC_TOOLS |= {"nmap", "ffuf", "schemathesis", "st", "zap-api-scan.py", "zap-full-scan.py"}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "0.0.0.0", "host.docker.internal"}
 GH_TEXT_COMMANDS = {"create", "edit", "comment", "review", "merge"}
 
 Decision = tuple[str, str]  # ("deny" or "ask", reason)
@@ -63,6 +72,10 @@ class Guard:
                 decision = self.gh(args, cwd)
             elif prog in ("terraform", "tofu"):
                 decision = self.terraform(args, cwd)
+            elif prog in ("kubectl", "helm"):
+                decision = kubernetes(prog, args)
+            elif prog in TRAFFIC_TOOLS:
+                decision = traffic(prog, args)
             if decision and (found is None or decision[0] == "deny"):
                 found = decision
             if found and found[0] == "deny":
@@ -142,6 +155,39 @@ class Guard:
             "environment is approved. Open a pull request; CI plans it. "
             f"Only {', '.join(sorted(self.break_glass)) or 'no stack'} is applied locally.",
         )
+
+
+def kubernetes(prog: str, args: list[str]) -> Decision | None:
+    """Changes must name their cluster: the current context may be a real one."""
+    if any(a.split("=", 1)[0] in KUBE_TARGETS for a in args) or "--dry-run=client" in args:
+        return None
+    takes_value = {"-n", "--namespace", "-s", "--server", "--user", "--cluster"}
+    skip, sub = False, ""
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in takes_value:
+            skip = True
+        elif not arg.startswith("-"):
+            sub = arg
+            break
+    if not sub or sub in KUBE_READS:
+        return None
+    flag = "--context" if prog == "kubectl" else "--kube-context"
+    return (
+        "deny",
+        f"{prog} {sub} would change whatever cluster is current. Name it with {flag}, or use "
+        "a throwaway local cluster (`factory readiness run --keep`).",
+    )
+
+
+def traffic(prog: str, args: list[str]) -> Decision | None:
+    """Load and attack tools aimed at another machine need a person's say-so."""
+    for url in re.findall(r"https?://[^\s'\"]+", " ".join(args)):
+        host = re.sub(r"^https?://(?:[^@/]*@)?(\[[^\]]*\]|[^:/?#]*).*", r"\1", url).lower()
+        if host not in LOCAL_HOSTS:
+            return ("ask", f"{prog} would send traffic to {host}. Is that system in scope?")
+    return None
 
 
 def gh_api(args: list[str]) -> Decision | None:

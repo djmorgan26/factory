@@ -4,7 +4,7 @@ A software factory: agents turn clear intent into verified, running software, an
 
 It is built to run on a laptop first, swap any part (model, agent SDK, workflow engine, cloud) when something better comes along, and work inside locked-down enterprise networks.
 
-**Status:** Phase 1, the inner loop: the practice project, the check runner and sandboxes work. Next: the first worker. Progress is tracked in [issue #2](https://github.com/djmorgan26/factory/issues/2).
+**Status:** Phase 1, the inner loop: checks, sandboxes, two swappable agent harnesses, the loop, review, evals and readiness tests work. Next: scoring them with a real model. Progress is tracked in [issue #2](https://github.com/djmorgan26/factory/issues/2).
 
 ## Try it
 
@@ -29,6 +29,46 @@ With Docker running, run a command in a sandbox: an isolated copy of the project
 ```bash
 uv run factory sandbox run --root examples/practice-app -- uv run pytest -q
 ```
+
+### Let an agent work
+
+Two agent harnesses plug into the same loop: [Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) and [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). Compare them on the same tasks. `--scripted` swaps the model for a free stand-in that replays known fixes, to see the whole path work without a key:
+
+```bash
+uv run factory eval --scripted --root examples/practice-app --workers deepagents pi
+```
+
+With a model (any OpenAI-compatible address, set under `[workers.model]` in `factory.toml`; the default is the local stack), drop `--scripted`, or give an agent one task. It works in a sandbox, gets failures back, and stops on limits set in `[loop]`. Your files do not change: the diff and its evidence land in `.factory/runs`.
+
+```bash
+uv run factory work T01 --worker deepagents --root examples/practice-app
+```
+
+### Test any app
+
+Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. You need Docker, not Kubernetes knowledge. In your own project:
+
+```bash
+uvx --from git+https://github.com/djmorgan26/factory factory init
+```
+
+```bash
+uvx --from git+https://github.com/djmorgan26/factory factory readiness run
+```
+
+`init` finds your lint and test commands and your Dockerfile's port, and writes a `factory.toml` you can change. To test something already built, name it: `factory init --image nginx:1.29-alpine --port 80`.
+
+| You have | Put in `[readiness]` | What happens |
+|---|---|---|
+| A Dockerfile, or any image, that answers HTTP | `port = 8080` | Deployed for you with sensible defaults |
+| Your own Kubernetes files, with databases and the rest | `manifests = "deploy"` and `url` | Deployed as you wrote it |
+| A library, a batch job, a command | neither | Your test commands run in your image |
+
+- **Ready-made probes:** `factory readiness list` shows each with the question it answers. A probe can also be any container that exits 0 when the app holds.
+- **Test the tests:** `factory readiness run --sabotage` breaks the app on purpose (slow answers, errors, cut connections, a bottleneck) without touching its code. A probe passes only if it notices.
+- **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
+
+The first run downloads the test tools: about 1 GB, and 3.5 GB more for the attack scans. Behind a proxy that re-signs TLS, set `FACTORY_CA_BUNDLE` to your certificate file.
 
 Secrets are asked for by name; [.env.example](.env.example) lists them all. They live in Google Secret Manager, or in a local `.env` with `backend = "env"` under `[secrets]` in `factory.toml`. Every value expires.
 

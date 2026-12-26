@@ -1,0 +1,64 @@
+# Ready-made probes: `use = "<name>"` in a project's factory.toml. Everything here can be
+# overridden there. {app} is the app's Deployment; $(NAME) is filled in from the probe's env.
+# The limits are starting points, not requirements: set yours.
+
+[odd-input]
+question = "Does any input, however odd, break the API?"
+kind = "property"
+image = "schemathesis/schemathesis:4.36.5"
+args = [
+    "run", "$(TARGET_URL)$(SCHEMA)", "--wait-for-schema", "10", "--checks", "all",
+    "--seed", "$(SEED)", "--max-examples", "$(EXAMPLES)", "--no-color",
+]
+env = { SCHEMA = "/openapi.json", SEED = "1", EXAMPLES = "60" }
+
+[steady-load]
+question = "Is it fast enough at the traffic you expect?"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "steady", RATE = "20", DURATION = "20s", MAX_P95_MS = "500", MAX_FAILED_SHARE = "0.001" }
+
+[sudden-spike]
+question = "Does it stay up when traffic jumps to several times normal?"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "spike", RATE = "20", PEAK = "100", MAX_P95_MS = "2000", MAX_FAILED_SHARE = "0.01" }
+
+[more-replicas]
+question = "Does adding replicas add capacity?"
+kind = "scale"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "capacity", USERS = "24", DURATION = "10s", MAX_FAILED_SHARE = "0.01" }
+replicas = [1, 2, 4]
+metric = "requests_per_s"
+min_efficiency = 0.7
+
+[lost-replicas]
+question = "Do callers notice when replicas restart or disappear?"
+kind = "chaos"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "steady", RATE = "20", DURATION = "40s", MAX_P95_MS = "1000", MAX_FAILED_SHARE = "0.01" }
+faults = [
+    { at_s = 5, kubectl = ["rollout", "restart", "deployment/{app}"] },
+    { at_s = 25, kubectl = ["scale", "deployment/{app}", "--replicas=1"] },
+]
+
+[api-attack-scan]
+question = "Do known attacks work against the API?"
+kind = "security"
+image = "zaproxy/zap-stable:2.17.1"
+args = ["zap-api-scan.py", "-t", "$(TARGET_URL)$(SCHEMA)", "-f", "openapi", "-s", "-z", "-silent"]
+env = { SCHEMA = "/openapi.json" }
+timeout_s = 900
+
+[site-attack-scan]
+question = "Does the website leak information or miss common protections?"
+kind = "security"
+image = "zaproxy/zap-stable:2.17.1"
+args = ["zap-baseline.py", "-t", "$(TARGET_URL)$(START_PATH)", "-s", "-z", "-silent"]
+env = { START_PATH = "/" }
+timeout_s = 900

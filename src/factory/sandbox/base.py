@@ -5,11 +5,13 @@ from __future__ import annotations
 import io
 import os
 import tarfile
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Protocol
+
+from pydantic import SecretStr
 
 
 class SandboxError(Exception):
@@ -29,6 +31,29 @@ class ExecResult:
         return self.exit_code == 0 and not self.timed_out
 
 
+@dataclass(frozen=True)
+class ModelDoor:
+    """Lets a sandbox call one model endpoint without ever holding its key.
+
+    The sandbox gets a plain URL (`Sandbox.model_url`). Outside the sandbox, the egress
+    proxy adds the key, forwards the call to `upstream` and counts it against `max_calls`.
+    """
+
+    upstream: str
+    api_key: SecretStr | None = None
+    max_calls: int | None = None
+    network: str | None = None
+
+
+@dataclass(frozen=True)
+class SandboxNeeds:
+    """What a worker needs its sandbox to have, beyond the defaults."""
+
+    dockerfile: Path | None = None  # a layer on top of the sandbox image
+    build_args: Mapping[str, str] = field(default_factory=dict)
+    model: ModelDoor | None = None
+
+
 class Sandbox(Protocol):
     """What every sandbox provides, whatever runs it (Docker now, Kubernetes later).
 
@@ -37,8 +62,11 @@ class Sandbox(Protocol):
     """
 
     name: str
+    model_url: str | None
 
-    def exec(self, command: Sequence[str], timeout_s: float | None = None) -> ExecResult:
+    def exec(
+        self, command: Sequence[str], timeout_s: float | None = None, stdin: bytes | None = None
+    ) -> ExecResult:
         """Run a command in the project folder. Output is stdout and stderr combined."""
         ...
 

@@ -23,4 +23,14 @@ uv run factory check examples/practice-app
 uv run factory task verify --all --root examples/practice-app
 ```
 
-The second command proves every task fails as shipped and passes with its fix.
+This one proves every task fails as shipped and passes with its fix.
+
+## Is it ready for real use?
+
+`shop/api.py` serves the shop over HTTP, and `deploy/` runs it on Kubernetes. `factory.toml` lists the ready-made probes it uses, with the requirement each one proves.
+
+```bash
+uv run factory readiness run --root examples/practice-app
+```
+
+Add `--only steady-load` for one probe, `--keep` to reuse the cluster (`uv run factory readiness prune` removes it), and `--sabotage` to check that every probe notices a broken app. The probes check that the service holds up, not that prices are right: the planted bugs are for the tasks above.

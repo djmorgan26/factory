@@ -14,7 +14,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
+  content_hash: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
 - kind: project-relative
   target: claude
   value: .claude/hooks/factory/scripts/session_context.py
@@ -96,6 +96,24 @@ deployments:
   - .
   active_owner: .
   content_hash: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/readiness-testing
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/readiness-testing/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
 - kind: project-relative
   target: claude
   value: .claude/skills/session-handoff
@@ -188,6 +206,24 @@ deployments:
   content_hash: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
 - kind: project-relative
   target: codex
+  value: .agents/skills/readiness-testing
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: null
+- kind: project-relative
+  target: codex
+  value: .agents/skills/readiness-testing/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
+- kind: project-relative
+  target: codex
   value: .agents/skills/session-handoff
   runtime: null
   scope: project
@@ -230,7 +266,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
+  content_hash: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
 - kind: project-relative
   target: codex
   value: .codex/hooks/factory/scripts/session_context.py
@@ -266,7 +302,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
+  content_hash: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
 - kind: project-relative
   target: copilot
   value: .github/hooks/scripts/factory/scripts/session_context.py
@@ -301,6 +337,8 @@ local_deployed_files:
 - .agents/skills/github-workflow/SKILL.md
 - .agents/skills/parallel-work
 - .agents/skills/parallel-work/SKILL.md
+- .agents/skills/readiness-testing
+- .agents/skills/readiness-testing/SKILL.md
 - .agents/skills/session-handoff
 - .agents/skills/session-handoff/SKILL.md
 - .agents/skills/terraform-operations
@@ -315,6 +353,8 @@ local_deployed_files:
 - .claude/skills/github-workflow/SKILL.md
 - .claude/skills/parallel-work
 - .claude/skills/parallel-work/SKILL.md
+- .claude/skills/readiness-testing
+- .claude/skills/readiness-testing/SKILL.md
 - .claude/skills/session-handoff
 - .claude/skills/session-handoff/SKILL.md
 - .claude/skills/terraform-operations
@@ -331,22 +371,24 @@ local_deployed_file_hashes:
   .agents/skills/agent-context/SKILL.md: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
   .agents/skills/github-workflow/SKILL.md: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
   .agents/skills/parallel-work/SKILL.md: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
+  .agents/skills/readiness-testing/SKILL.md: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
   .agents/skills/session-handoff/SKILL.md: sha256:7688ee37e12363b463a3118ae44f6cee5c476281da517339ab81a3561836dae8
   .agents/skills/terraform-operations/SKILL.md: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
-  .claude/hooks/factory/scripts/guard_commands.py: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
+  .claude/hooks/factory/scripts/guard_commands.py: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
   .claude/hooks/factory/scripts/session_context.py: sha256:5e4e650949d193a4a26907f6d73072100eea1f91e47fb2d12d16fc3c36e1cd35
   .claude/rules/agent-setup.md: sha256:2713a49f6805818b4935af2111017cb9cfae4ebcbd19aadb3d93253878c825e0
   .claude/rules/infra.md: sha256:df09b1ed4b0f87cd94f4404bffa170ae4649d5ff2480b4906ace973502b3d36f
   .claude/skills/agent-context/SKILL.md: sha256:42cce2f27ec892ee7d22c41f960dd6a3991e815b67406fc65dd344d4468774e8
   .claude/skills/github-workflow/SKILL.md: sha256:5d0d6d61c322bfada4526d61e42d04c2fd2c14566f5e432ab968187063a5d1d8
   .claude/skills/parallel-work/SKILL.md: sha256:8835e09be7af04eed6cc849e786d37bb137b4466b2ecf4d2e35392943b4e8ae9
+  .claude/skills/readiness-testing/SKILL.md: sha256:84dd969626110be8ae0392c9c7245c1daa013b0711f7aa65aa41028978eed97d
   .claude/skills/session-handoff/SKILL.md: sha256:7688ee37e12363b463a3118ae44f6cee5c476281da517339ab81a3561836dae8
   .claude/skills/terraform-operations/SKILL.md: sha256:01c1a94689c7ffe32d2c601c1a4fbb3192287df0e4ec9b59933a864b40aca753
-  .codex/hooks/factory/scripts/guard_commands.py: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
+  .codex/hooks/factory/scripts/guard_commands.py: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
   .codex/hooks/factory/scripts/session_context.py: sha256:5e4e650949d193a4a26907f6d73072100eea1f91e47fb2d12d16fc3c36e1cd35
   .github/hooks/factory-guard-commands.json: sha256:602c431902169fabcb50983d71b627c5fd8bf892454db825416517e8f0fba725
   .github/hooks/factory-session-context.json: sha256:cb819c1c528ce3a1ae2e8ce18895601139341f8bc9d3a45b9e76dad1a15b971a
-  .github/hooks/scripts/factory/scripts/guard_commands.py: sha256:132f9ee57c00c9b308867a7f12fa3bc8fb43604830d43a5e0611ddd85a400bac
+  .github/hooks/scripts/factory/scripts/guard_commands.py: sha256:eb7972e21730ddd4d7f4509b41d727389792e1ccb15a021e696f48b15ade3a07
   .github/hooks/scripts/factory/scripts/session_context.py: sha256:5e4e650949d193a4a26907f6d73072100eea1f91e47fb2d12d16fc3c36e1cd35
   .github/instructions/agent-setup.instructions.md: sha256:dac1672aee6aff4837b8ab4095984d2e98dc33350a57ed2a3ba2ad0e38c24a30
   .github/instructions/infra.instructions.md: sha256:c7df6281c854c5c173e0b180a5fdc11be3a42690e998413a91687fee489b88eb

@@ -60,6 +60,9 @@ class Catalog:
     def __contains__(self, sku: object) -> bool:
         return sku in self._products
 
+    def skus(self) -> list[str]:
+        return sorted(self._products)
+
     def get(self, sku: str) -> Product:
         try:
             return self._products[sku]

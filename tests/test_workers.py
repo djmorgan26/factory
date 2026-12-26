@@ -31,7 +31,7 @@ class FakeSandbox:
         self.commands = []
         self.outcomes = outcomes or {}
 
-    def exec(self, command, timeout_s=None):
+    def exec(self, command, timeout_s=None, stdin=None):
         self.commands.append((list(command), timeout_s))
         code, timed_out = self.outcomes.get(command[0], (0, False))
         return ExecResult(list(command), code, "boom\n" if code else "", 0.01, timed_out)
@@ -92,7 +92,7 @@ def test_a_worker_that_raises_gets_error_status():
     class Broken:
         name = "broken"
 
-        def run(self, task, sandbox, timeout_s):
+        def run(self, task, sandbox, timeout_s, feedback=()):
             raise RuntimeError("adapter crashed")
 
     result = run_worker(Broken(), TASK, FakeSandbox(), 60)

@@ -38,6 +38,7 @@ from factory.contracts import (
     Task,
     ToolVersions,
     Usage,
+    WorkerStatus,
 )
 from factory.doctor import _version
 from factory.evidence.manifest import (
@@ -155,10 +156,21 @@ class RunRecorder:
         self._save()
 
     def add_round(
-        self, report: CheckReport, criteria: list[CriterionResult] | None = None
+        self,
+        report: CheckReport,
+        criteria: list[CriterionResult] | None = None,
+        *,
+        worker_status: WorkerStatus | None = None,
+        findings: Iterable[str] = (),
     ) -> Round:
-        """Record one round's check report and, if known, what it proves."""
-        round_ = Round(number=len(self.record.rounds) + 1, report=report, criteria=criteria or [])
+        """Record one round's check report, what it proves and what was still wrong."""
+        round_ = Round(
+            number=len(self.record.rounds) + 1,
+            report=report,
+            criteria=criteria or [],
+            worker_status=worker_status,
+            findings=list(findings),
+        )
         self.record.rounds.append(round_)
         self._save()
         return round_
@@ -178,13 +190,22 @@ class RunRecorder:
         self._save()
 
     def add_usage(
-        self, input_tokens: int = 0, output_tokens: int = 0, cost_usd: float = 0.0
+        self,
+        input_tokens: int | None = 0,
+        output_tokens: int | None = 0,
+        cost_usd: float | None = 0.0,
     ) -> None:
-        usage = self.record.usage or Usage()
+        """Add to the run's totals. One unknown amount makes that total unknown, not lower."""
+        before = self.record.usage or Usage(input_tokens=0, output_tokens=0, cost_usd=0.0)
+
+        def add(total, more):
+            return None if total is None or more is None else total + more
+
+        cost = add(before.cost_usd, cost_usd)
         self.record.usage = Usage(
-            input_tokens=(usage.input_tokens or 0) + input_tokens,
-            output_tokens=(usage.output_tokens or 0) + output_tokens,
-            cost_usd=round((usage.cost_usd or 0.0) + cost_usd, 6),
+            input_tokens=add(before.input_tokens, input_tokens),
+            output_tokens=add(before.output_tokens, output_tokens),
+            cost_usd=None if cost is None else round(cost, 6),
         )
         self._save()
 

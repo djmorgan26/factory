@@ -78,6 +78,8 @@ def run_checks(
             raise ConfigError(f"unknown check: {', '.join(unknown)}")
         specs = [c for c in specs if c.name in only]
 
+    if not specs:  # nothing checked is not a pass
+        raise ConfigError("factory.toml has no [[checks]]: add the commands that test this project")
     started = datetime.now(UTC)
     start = time.perf_counter()
     results = [run_check(spec, root) for spec in specs]
@@ -92,6 +94,8 @@ def run_checks(
 
 def run_checks_in(sandbox: Sandbox, config: ProjectConfig, subject: str) -> CheckReport:
     """Run every check inside a sandbox, for code that must not run on the host."""
+    if not config.checks:
+        raise ConfigError("factory.toml has no [[checks]]: add the commands that test this project")
     started = datetime.now(UTC)
     start = time.perf_counter()
     results = []

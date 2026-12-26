@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from factory.contracts import Criterion
+
 CONFIG_FILE = "factory.toml"
 MAX_SECRET_DAYS = 365  # Owner's rule (decision 0015): no secret value lives longer than this.
 
@@ -88,12 +90,202 @@ class SandboxSpec(_Spec):
     )
 
 
+class ModelSpec(_Spec):
+    """An OpenAI-compatible endpoint and the model to ask it for. Defaults to the local
+    stack's LiteLLM, where `name` is a tier, so models change there and never here."""
+
+    base_url: str = "http://127.0.0.1:4000/v1"
+    name: str = "worker"
+    api_key_env: str | None = Field(
+        default="LITELLM_MASTER_KEY",
+        description="Environment variable that holds the key; None if the endpoint needs none",
+    )
+    container_base_url: str | None = Field(
+        default=None,
+        description="The same endpoint as a container sees it, if not simply this machine",
+    )
+    container_network: str | None = Field(
+        default=None, description="Docker network that container_base_url lives on"
+    )
+    context_window: int = Field(default=128_000, gt=0, description="Tokens the model can read")
+    max_output_tokens: int = Field(default=8_192, gt=0)
+    timeout_s: int = Field(default=300, gt=0, description="Limit for one model call")
+    usd_per_million_input: float | None = Field(default=None, ge=0)
+    usd_per_million_output: float | None = Field(default=None, ge=0)
+
+
 class WorkersSpec(_Spec):
     """Who does the work on a task, and how many tasks run at once."""
 
-    adapter: str | None = Field(default=None, description="A registered worker adapter name")
+    adapter: str | None = Field(
+        default=None, description="An agent harness by name: deepagents, pi, or a registered one"
+    )
+    model: ModelSpec = Field(default_factory=ModelSpec)
+    max_model_calls: int = Field(
+        default=60, gt=0, description="Model calls in one attempt; enforced outside the agent"
+    )
+    options: dict[str, dict] = Field(
+        default_factory=dict, description="Settings only one adapter understands, by its name"
+    )
     max_parallel: int = Field(default=3, gt=0, description="Tasks that run at the same time")
     timeout_s: int = Field(default=1800, gt=0, description="Default limit for one task")
+
+
+class LoopSpec(_Spec):
+    """When the loop stops. Every limit is checked by code, never by the agent."""
+
+    max_rounds: int = Field(default=3, gt=0, description="Attempts, each fed the last failures")
+    stuck_after: int = Field(
+        default=2, gt=1, description="Stop when the same failures come back this many times"
+    )
+    max_tokens: int | None = Field(default=None, gt=0, description="Input plus output tokens")
+    max_cost_usd: float | None = Field(default=None, gt=0)
+    protected: list[str] = Field(
+        default_factory=lambda: ["factory.toml", ".github/*", ".git/*"],
+        description="Files a worker may not change, so it cannot weaken its own checks. "
+        "Patterns match the whole path; '*' also crosses folders",
+    )
+
+
+class ReviewSpec(_Spec):
+    """A second model that sees only the task, the diff and the check results."""
+
+    model: ModelSpec | None = Field(default=None, description="None turns review off")
+    max_diff_chars: int = Field(default=60_000, gt=0)
+
+
+class FaultSpec(_Spec):
+    """Something that goes wrong while a probe runs, at a fixed time so runs repeat."""
+
+    at_s: float = Field(ge=0, description="Seconds after the probe starts")
+    kubectl: list[str] = Field(min_length=1, description="kubectl arguments that cause it")
+
+
+class ProbeSpec(_Spec):
+    """One readiness test: a container that runs in the cluster and exits 0 if it holds.
+
+    `use` starts from a ready-made probe (`factory readiness list`). Otherwise any tool
+    works: the container gets TARGET_URL and the project's own probe files at /probes. A
+    line `factory-metrics {"name": 1.5}` in its output is recorded.
+    """
+
+    use: str | None = Field(default=None, description="A ready-made probe to start from")
+    name: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
+    kind: Literal["property", "load", "scale", "chaos", "security", "generic"] = "generic"
+    image: str | None = Field(default=None, description="None: the project's own image")
+    command: list[str] = Field(default_factory=list, description="Replaces the entrypoint")
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    timeout_s: int = Field(default=300, gt=0)
+    proves: list[Criterion] = Field(
+        default_factory=list, description="The requirements this proves, each with ID and text"
+    )
+    faults: list[FaultSpec] = Field(default_factory=list)
+    replicas: list[int] = Field(
+        default_factory=list, description="Scale probes: run once at each size, in order"
+    )
+    metric: str | None = Field(default=None, description="Scale probes: metric that must grow")
+    min_efficiency: float = Field(
+        default=0.7, gt=0, le=1, description="Scale probes: share of perfect growth to reach"
+    )
+    sabotage: Literal["errors", "slow", "drops", "bottleneck", "unprotected"] | None = Field(
+        default=None, description="How `--sabotage` breaks the app; the default fits the kind"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _start_from_catalog(cls, data: object) -> object:
+        if not isinstance(data, dict) or not data.get("use"):
+            return data
+        catalog = probe_catalog()
+        if data["use"] not in catalog:
+            raise ValueError(f"no ready-made probe {data['use']!r}; known: {', '.join(catalog)}")
+        base = {k: v for k, v in catalog[data["use"]].items() if k != "question"}
+        env = {**base.get("env", {}), **data.get("env", {})}
+        return {"name": data["use"], **base, **data, "env": env}
+
+    @model_validator(mode="after")
+    def _fits_its_kind(self) -> ProbeSpec:
+        if self.kind == "scale" and (len(self.replicas) < 2 or not self.metric):
+            raise ValueError("a scale probe needs at least two replicas and a metric")
+        if self.kind != "scale" and self.replicas:
+            raise ValueError("only a scale probe takes replicas")
+        if any(r < 1 for r in self.replicas) or sorted(set(self.replicas)) != self.replicas:
+            raise ValueError("replicas must be positive and increasing")
+        if self.kind == "chaos" and not self.faults:
+            raise ValueError("a chaos probe needs at least one fault")
+        return self
+
+
+def probe_catalog() -> dict[str, dict]:
+    path = Path(__file__).with_name("readiness") / "catalog.toml"
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+class ReadinessSpec(_Spec):
+    """Load, scale, chaos, property and security tests on a throwaway local cluster.
+
+    What to test, simplest first:
+    - a service: give its `port`, and the factory deploys it with sensible defaults;
+    - a service with its own Kubernetes files: give `manifests` and the `url` inside;
+    - anything else that runs in a container (a library, a batch job, a command): give
+      neither, and probes run commands in the project's image.
+    """
+
+    image: str | None = Field(
+        default=None, description="A ready image to test; None builds the project's Dockerfile"
+    )
+    dockerfile: str = "Dockerfile"
+    context: str = "."
+    port: int | None = Field(default=None, gt=0, le=65535, description="The app's HTTP port")
+    health: str | None = Field(
+        default=None, description="Path that answers 200 when ready; None checks the port"
+    )
+    env: dict[str, str] = Field(
+        default_factory=dict, description="Non-secret settings for the app; with port only"
+    )
+    start_replicas: int = Field(default=2, gt=0, description="With port only")
+    cpu: str = Field(default="500m", description="CPU limit for each replica; with port only")
+    memory: str = Field(default="512Mi", description="With port only")
+    manifests: str | None = Field(default=None, description="Folder of Kubernetes manifests")
+    app: str = Field(default="app", description="Name of the app's Deployment")
+    url: str | None = Field(default=None, description="The app's URL inside the cluster")
+    app_start_timeout_s: int = Field(default=180, gt=0)
+    files: str | None = Field(default=None, description="Folder mounted into probes at /probes")
+    provider: Literal["k3s"] = "k3s"
+    cluster_image: str = "rancher/k3s:v1.37.4-k3s1"
+    cluster_cpus: float | None = Field(default=None, gt=0)
+    cluster_memory: str = Field(default="4g", pattern=r"^\d+[kmg]$")
+    start_timeout_s: int = Field(default=180, gt=0, description="Limit for the cluster to start")
+    sabotage_image: str = Field(
+        default="python:3.13-slim", description="Python image for `--sabotage`"
+    )
+    probes: list[ProbeSpec] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _makes_sense(self) -> ReadinessSpec:
+        names = [p.name for p in self.probes]
+        if len(set(names)) != len(names):
+            raise ValueError("probe names must be unique")
+        if self.manifests and not self.url:
+            raise ValueError("with manifests, url says where the app answers inside the cluster")
+        if self.manifests and self.port:
+            raise ValueError("give port or manifests, not both")
+        if self.url and not self.manifests:
+            raise ValueError("url goes with manifests; with port it is worked out")
+        if not self.is_service:
+            for probe in self.probes:
+                if probe.use or probe.kind in ("scale", "chaos"):
+                    raise ValueError(f"probe {probe.name} needs a service: give port or manifests")
+        return self
+
+    @property
+    def is_service(self) -> bool:
+        return bool(self.port or self.manifests)
+
+    @property
+    def target_url(self) -> str | None:
+        return self.url or (f"http://{self.app}:{self.port}" if self.port else None)
 
 
 class SecretsSpec(_Spec):
@@ -125,10 +317,13 @@ class SecretsSpec(_Spec):
 
 class ProjectConfig(_Spec):
     project: ProjectSpec
-    checks: list[CheckSpec] = Field(min_length=1)
+    checks: list[CheckSpec] = Field(default_factory=list)
     tasks: TasksSpec | None = None
     sandbox: SandboxSpec = Field(default_factory=SandboxSpec)
     workers: WorkersSpec = Field(default_factory=WorkersSpec)
+    loop: LoopSpec = Field(default_factory=LoopSpec)
+    review: ReviewSpec = Field(default_factory=ReviewSpec)
+    readiness: ReadinessSpec | None = None
     secrets: SecretsSpec = Field(default_factory=SecretsSpec)
 
     @model_validator(mode="after")
@@ -139,11 +334,19 @@ class ProjectConfig(_Spec):
             raise ValueError(f"check names must be unique, repeated: {', '.join(dupes)}")
         return self
 
+    @model_validator(mode="after")
+    def _cost_limit_can_work(self) -> ProjectConfig:
+        models = [self.workers.model, *([self.review.model] if self.review.model else [])]
+        prices = [p for m in models for p in (m.usd_per_million_input, m.usd_per_million_output)]
+        if self.loop.max_cost_usd and None in prices:
+            raise ValueError("loop.max_cost_usd needs usd_per_million_* prices on every model")
+        return self
+
 
 def load_config(root: Path) -> ProjectConfig:
     path = root / CONFIG_FILE
     if not path.is_file():
-        raise ConfigError(f"no {CONFIG_FILE} in {root}")
+        raise ConfigError(f"no {CONFIG_FILE} in {root}; `factory init` writes one")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:

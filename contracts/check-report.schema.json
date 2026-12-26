@@ -56,6 +56,22 @@
           "description": "Combined stdout and stderr, trimmed to the last part",
           "title": "Output",
           "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Numbers the check measured, such as requests per second",
+          "title": "Metrics",
+          "type": "object"
+        },
+        "proves": {
+          "description": "The requirements this check proves",
+          "items": {
+            "$ref": "#/$defs/Criterion"
+          },
+          "title": "Proves",
+          "type": "array"
         }
       },
       "required": [
@@ -69,6 +85,30 @@
         "output"
       ],
       "title": "CheckResult",
+      "type": "object"
+    },
+    "Criterion": {
+      "additionalProperties": false,
+      "description": "One acceptance criterion. Tests reference it by ID, never by issue number.",
+      "properties": {
+        "id": {
+          "examples": [
+            "AUTH-3.2"
+          ],
+          "pattern": "^[A-Z][A-Z0-9]*-\\d+(\\.\\d+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Criterion",
       "type": "object"
     }
   },

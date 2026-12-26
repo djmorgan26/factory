@@ -1,6 +1,6 @@
 # 0005. Pi and Claude Code as the first two worker adapters
 
-- **Status:** Accepted
+- **Status:** Accepted, changed by [0016](0016-agent-harnesses.md): Deep Agents and Pi come first
 - **Date:** 2026-12-16
 
 ## Context

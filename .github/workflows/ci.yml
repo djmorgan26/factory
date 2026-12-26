@@ -48,3 +48,42 @@ jobs:
 
       - name: Practice tasks fail as shipped and pass with their fix
         run: uv run factory task verify --all --root examples/practice-app
+
+  # Nightly and by hand: it needs a quiet machine and pulls about 4 GB of test tools.
+  readiness:
+    name: readiness (${{ matrix.part.name }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: practice app holds up
+            run: uv run factory readiness run --verbose --root examples/practice-app
+          - name: probes notice a sabotaged app
+            run: uv run factory readiness run --sabotage --verbose --root examples/practice-app
+          - name: projects that are not services
+            run: uv run pytest -q tests/test_readiness_cluster.py
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FACTORY_CLUSTER_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: ${{ matrix.part.name }}
+        run: ${{ matrix.part.run }}
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readiness-${{ strategy.job-index }}
+          path: examples/practice-app/.factory/readiness/
+          include-hidden-files: true
+          if-no-files-found: ignore
