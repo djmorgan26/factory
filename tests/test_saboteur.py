@@ -35,14 +35,25 @@ class App(BaseHTTPRequestHandler):
 pytestmark = pytest.mark.skipif(sys.platform == "darwin", reason="macOS has no 127.0.0.2")
 
 
+def app_on_a_free_port():
+    """Free on both addresses: tests run in parallel, and another may listen on 127.0.0.1."""
+    for _ in range(20):
+        app = HTTPServer(("127.0.0.2", 0), App)
+        try:
+            socket.create_server(("127.0.0.1", app.server_port), reuse_port=False).close()
+            return app, app.server_port
+        except OSError:
+            app.server_close()
+    raise AssertionError("no port is free on both addresses")
+
+
 @pytest.fixture
 def start(tmp_path):
     """The app listens on 127.0.0.2 and the go-between on 127.0.0.1, at the same port."""
     running = []
 
     def begin(fault, raw=False):
-        app = HTTPServer(("127.0.0.2", 0), App)
-        port = app.server_port
+        app, port = app_on_a_free_port()
         threading.Thread(target=app.serve_forever, daemon=True).start()
         how = ["--raw", str(port)] if raw else ["--http", str(port)]
         listen = ["--listen", "127.0.0.1", "--fault-file", str(tmp_path / "fault")]
