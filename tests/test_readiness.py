@@ -52,7 +52,7 @@ def test_a_probe_that_could_not_prove_anything_is_refused(probe, reason):
 
 def test_the_catalog_covers_every_kind_with_pinned_tools():
     catalog = probe_catalog()
-    assert {p["kind"] for p in catalog.values()} == set(SABOTAGE) - {"generic"}
+    assert {p.get("kind", "generic") for p in catalog.values()} | {"generic"} == set(SABOTAGE)
     images = [p["image"] for p in catalog.values()] + [
         ReadinessSpec.model_fields["cluster_image"].default
     ]
@@ -63,7 +63,7 @@ def test_the_catalog_covers_every_kind_with_pinned_tools():
 
 @pytest.mark.parametrize("name", probe_catalog())
 def test_every_ready_made_probe_works_as_is_and_can_be_changed(name):
-    values = {"user": "alice", "other_user": "bob", "dependency": "db:5432"}
+    values = {"user": "alice", "other_user": "bob", "dependency": "db:5432", "tests": "journeys"}
     needs = {n: values[n] for n in probe_catalog()[name].get("needs", [])}
     probe = ProbeSpec.model_validate({"use": name, **needs})
     assert probe.name == name and probe.image

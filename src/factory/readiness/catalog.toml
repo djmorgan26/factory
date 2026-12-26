@@ -103,6 +103,58 @@ env = { SHAPE = "outage", RATE = "10", FAULT_AT = "10", FAULT_UNTIL = "22", RECO
 needs = ["dependency"]
 faults = [{ at_s = 10, dependency = "down" }, { at_s = 22, dependency = "fine" }]
 
+[browser-journeys]
+question = "Can a person finish the tasks that matter, in a real browser?"
+image = "mcr.microsoft.com/playwright:v1.66.1-noble"
+build = "browser"
+build_args = { PLAYWRIGHT = "1.66.1", AXE = "4.14.1", NPM_REGISTRY = "https://registry.npmjs.org" }
+command = ["node", "/probe/browser/run.mjs", "journeys"]
+env = { AT_LEAST_S = "0" }
+needs = ["tests"]
+sabotage = "hollow"
+timeout_s = 900
+
+[accessible-pages]
+question = "Can people who use a screen reader or a keyboard use these pages?"
+image = "mcr.microsoft.com/playwright:v1.66.1-noble"
+build = "browser"
+build_args = { PLAYWRIGHT = "1.66.1", AXE = "4.14.1", NPM_REGISTRY = "https://registry.npmjs.org" }
+command = ["node", "/probe/browser/run.mjs", "pages"]
+env = { PAGES = "/", FAIL_ON = "serious", IGNORE = "", AT_LEAST_S = "0" }
+sabotage = "inaccessible"
+timeout_s = 600
+
+[grpc-load]
+question = "Does a gRPC service answer fast enough at the traffic you expect?"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/calls.js"]
+env = { PROTOCOL = "grpc", GRPC_METHOD = "grpc.health.v1.Health/Check", SHAPE = "steady", RATE = "20", DURATION = "20s", MAX_P95_MS = "500", MAX_FAILED_SHARE = "0.001" }
+speaks = "tcp"
+worse_if = { p95_ms = { rises = 1.0, ignore = 20 } }
+
+[websocket-load]
+question = "Does a WebSocket service answer messages fast enough?"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/calls.js"]
+env = { PROTOCOL = "websocket", REQUEST_PATH = "/", MESSAGE = "ping", EXPECT_TEXT = "", SHAPE = "steady", RATE = "20", DURATION = "20s", MAX_P95_MS = "500", MAX_FAILED_SHARE = "0.001" }
+speaks = "tcp"
+worse_if = { p95_ms = { rises = 1.0, ignore = 20 } }
+
+[no-lost-work]
+question = "Is every queued job handled once, and only once, while the workers restart?"
+kind = "chaos"
+image = "python:3.13-slim"
+command = ["python", "/factory/work.py"]
+env = { WORKER = "{app}", SEND_PATH = "/jobs", SEND_BODY = '{"id": "{id}"}', SEEN_PATH = "/jobs/handled", RATE = "20", DURATION_S = "30", SETTLE_S = "30", MAY_REPEAT = "false" }
+faults = [
+    { at_s = 6, kubectl = ["rollout", "restart", "deployment/{WORKER}"] },
+    { at_s = 14, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+    { at_s = 20, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+    { at_s = 26, kubectl = ["delete", "pods", "-l", "app={WORKER}", "--grace-period=0", "--force"] },
+]
+
 [private-data]
 question = "Can one user, or nobody at all, read another user's data?"
 kind = "security"

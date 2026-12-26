@@ -136,7 +136,8 @@ The harness lives apart from the factory and gets its own review. A risk classif
 | Load and scale | k6 or any tool in a container, on a local cluster (`factory readiness run`): a steady rate against the targets, then growth with replicas | Release, nightly |
 | Chaos | Timed kubectl faults under steady load, on the same cluster; Chaos Mesh when network faults matter; deterministic simulation in the Antithesis style | Release, nightly |
 | Security | ZAP on the same cluster, a pen-test package, SBOM, Trivy, signing | PR and release |
-| Recovery, accessibility, AI evals | Drills, axe, eval suites | Release, or by app type |
+| Journeys, accessibility | Playwright and axe on the same cluster, also during a fault | Release, nightly |
+| Recovery, AI evals | Drills, eval suites | Release, or by app type |
 
 Flaky tests are quarantined with an owner. Skips expire. Time and randomness are injected. A weekly report shows what each test is worth.
 

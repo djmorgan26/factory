@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: desk}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: desk}}
+  template:
+    metadata: {labels: {app: desk}}
+    spec:
+      containers:
+        - name: desk
+          image: desk
+          args: [python, app.py, web]
+          env: [{name: BUG, value: ""}]
+          readinessProbe: {tcpSocket: {port: 8000}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: desk}
+spec: {selector: {app: desk}, ports: [{port: 8000}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: queue}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: queue}}
+  template:
+    metadata: {labels: {app: queue}}
+    spec:
+      containers:
+        - name: queue
+          image: desk
+          args: [python, app.py, queue]
+          env: [{name: BUG, value: ""}]
+          readinessProbe: {tcpSocket: {port: 9000}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: queue}
+spec: {selector: {app: queue}, ports: [{port: 9000}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      containers:
+        - name: worker
+          image: desk
+          args: [python, app.py, worker]
+          env: [{name: BUG, value: ""}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grpcbin}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: grpcbin}}
+  template:
+    metadata: {labels: {app: grpcbin}}
+    spec:
+      containers:
+        - name: grpcbin
+          image: moul/grpcbin@sha256:bd8f2ffdd02d0849fad2d1c754eff4402c867e7a3e0552b8992f4590f5687d20
+          readinessProbe: {tcpSocket: {port: 9000}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grpcbin}
+spec: {selector: {app: grpcbin}, ports: [{port: 9000}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: echo}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: echo}}
+  template:
+    metadata: {labels: {app: echo}}
+    spec:
+      containers:
+        - name: echo
+          image: jmalloc/echo-server@sha256:86f2c45aa7e7ebe1be30b21f8cfff25a7ed6e3b059751822d4b35bf244a688d5
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: echo}
+spec: {selector: {app: echo}, ports: [{port: 8080}]}

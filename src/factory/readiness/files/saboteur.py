@@ -23,7 +23,8 @@ from pathlib import Path
 from socketserver import BaseRequestHandler, ThreadingTCPServer
 
 HTTP_FAULTS = ["fine", "errors", "slow", "bottleneck", "drops", "unprotected", "shared"]
-RAW_FAULTS = ["fine", "errors", "slow", "down"]
+HTTP_FAULTS += ["inaccessible", "hollow"]
+RAW_FAULTS = ["fine", "errors", "slow", "down", "drops", "bottleneck"]
 SLOW_S = 5.0
 HELD_S = 0.02
 PROTECTIONS = {"x-content-type-options", "content-security-policy", "strict-transport-security"}
@@ -67,10 +68,15 @@ class Http(BaseHTTPRequestHandler):
             return self.connection.close()
         elif now == "errors" and number % 3 == 0 and "openapi" not in self.path:
             return self.answer(500, [("Content-Type", "text/plain")], b"sabotaged\n")
+        elif now == "hollow" and (
+            self.command != "GET" or self.headers.get("Sec-Fetch-Dest", "document") != "document"
+        ):
+            return self.answer(500, [("Content-Type", "text/plain")], b"sabotaged\n")
         elif now == "shared" and self.path in REMEMBERED:
             return self.answer(*REMEMBERED[self.path])
+        dropped = {"connection", *(["accept-encoding"] if now == "inaccessible" else [])}
         # The caller's own bytes, so odd input reaches the app as odd as it was sent.
-        lines = [f"{k}: {v}\r\n" for k, v in self.headers.items() if k.lower() != "connection"]
+        lines = [f"{k}: {v}\r\n" for k, v in self.headers.items() if k.lower() not in dropped]
         head = "".join([*lines, "Connection: close\r\n\r\n"]).encode("latin-1")
         try:
             with socket.create_connection((ARGS.upstream, ARGS.http), timeout=30) as upstream:
@@ -83,6 +89,8 @@ class Http(BaseHTTPRequestHandler):
         if now == "unprotected":
             kept = [(k, v) for k, v in kept if k.lower() not in PROTECTIONS]
             kept.append(("Server", "Apache/2.2.8 (Ubuntu) PHP/5.2.4"))
+        elif now == "inaccessible" and reply.headers.get_content_type() == "text/html":
+            data += b"<button></button><img src=x>"  # no words for a screen reader to say
         elif now == "shared" and self.command == "GET" and reply.status == 200:
             REMEMBERED[self.path] = (200, kept, data)
         return self.answer(reply.status, kept, data)
@@ -110,7 +118,8 @@ class Raw(BaseRequestHandler):
     """One connection, passed on in both directions until one side ends or a fault cuts it."""
 
     def handle(self) -> None:
-        if fault() == "down":
+        now = fault()
+        if now == "down" or (now == "drops" and next(COUNT) % 4 == 0):
             return cut(self.request)
         try:
             upstream = socket.create_connection((ARGS.upstream, self.server.server_port), 10)
@@ -148,6 +157,9 @@ class Raw(BaseRequestHandler):
                 return cut(*ends)
             if now == "slow" and not asking and data and time.monotonic() - answered > 0.2:
                 time.sleep(SLOW_S)
+            if now == "bottleneck" and asking and data:
+                with ONE_AT_A_TIME:
+                    time.sleep(HELD_S)
             answered = time.monotonic()
             try:
                 if not data:

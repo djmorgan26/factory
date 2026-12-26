@@ -19,6 +19,9 @@ A readiness test answers one question a requirement asks, with a number, the sam
 | Do callers notice when a part dies? | Chaos | Steady load while a fault happens |
 | What do callers see when something it depends on is slow, failing or gone, and does it recover alone? | Chaos | Steady load while a go-between breaks the dependency, then heals it |
 | Can one user read another's data? | Security | The same request as the owner, as someone else, and signed out |
+| Can a person finish the tasks that matter? | Browser | Playwright, a few journeys, also while a fault runs |
+| Can everyone use the pages? | Browser | axe for what a machine can judge; a person with a screen reader for the rest |
+| Is every queued job handled once? | Chaos | Numbered jobs in, workers killed meanwhile, then count what came out |
 | Did this change make it worse? | Any | The same test before and after, on the same machine |
 | Do we ship known vulnerabilities or secrets? | Image | Trivy or Grype over the built image |
 | Does a known attack work? | Security | ZAP or Nuclei against a running copy |

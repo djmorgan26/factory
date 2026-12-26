@@ -79,11 +79,12 @@ uvx --from git+https://github.com/djmorgan26/factory factory readiness run
 - **Worse than before:** `--against last`, or a saved `report.json`, fails a number that got much worse even if it still meets its limit. Compare runs from the same kind of machine.
 - **What is in the image:** `image-contents` finds known vulnerabilities, secrets and unwanted licenses, needs no cluster, and saves a parts list (SBOM). To live with a finding for now, give a reason and an end date.
 - **Breaking point:** `breaking-point` raises the rate until the app fails, and works out how many replicas a target rate would need.
+- **Browser journeys:** point `browser-journeys` at a folder with your Playwright tests (`tests = "e2e"`). A failure shows its screenshot in the report. `accessible-pages` checks pages against the accessibility rules a machine can judge, which is some of them, not all.
+- **More than HTTP:** `grpc-load`, `websocket-load`, and `no-lost-work`, which restarts and kills your workers and counts whether every queued job was handled once.
 - **Slow leaks:** `long-run` fails when a replica keeps using more memory or CPU.
 - **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
 - **Requirements:** list them once as `[[requirements]]` with an ID and text, and let probes say `proves = ["LOAD-1"]`. Every report shows which are proven, failed or not tested.
 - **Proof for others:** each run also writes evidence with the exact image, limits and results. `factory readiness verify` shows whether anything was edited. With `sign: "true"` in the GitHub Action it is signed by the workflow itself, with no key to store, and `--repository owner/name` checks who signed. Sigstore's log is public, so it shows the repository's name.
-
 - **Company registries:** `factory readiness images` lists every image a run needs. To pull them from your own registry, add `mirrors = { "docker.io" = "registry.example.com/dockerhub" }`; Docker's own sign-in is used.
 
 On GitHub Actions, two steps run it on every pull request, show the result on the run page and keep the report:
@@ -112,7 +113,7 @@ dependency = "database:5432"
 env = { REQUEST_PATH = "/stock" }
 ```
 
-The first run downloads the test tools: about 1 GB, and 3.5 GB more for the attack scans.
+The first run downloads the test tools: about 1 GB, 3.5 GB more for the attack scans and 1 GB more for browsers.
 
 Secrets are asked for by name; [.env.example](.env.example) lists them all. They live in Google Secret Manager, or in a local `.env` with `backend = "env"` under `[secrets]` in `factory.toml`. Every value expires.
 
