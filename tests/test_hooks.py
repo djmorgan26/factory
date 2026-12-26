@@ -63,6 +63,10 @@ def decide(command: str, cwd) -> str:
         "gh pr review 12 -a -b ok --repo o/r",
         "gh api repos/o/r/pulls/3/reviews -f event=APPROVE",
         "terraform apply",
+        "kubectl apply -f shop.yaml",
+        "kubectl -n shop delete pod shop-1",
+        "helm install shop ./chart",
+        "helm upgrade shop ./chart",
         "terraform -chdir=infra/gcp/app apply tfplan",
         "cd infra/gcp/app && terraform destroy",
         "tofu state rm google_storage_bucket.x",
@@ -80,6 +84,10 @@ def test_denies(repo, command):
     [
         "cd infra/gcp/bootstrap && terraform apply tfplan",
         "terraform -chdir=infra/gcp/bootstrap import google_project.p p",
+        "k6 run -e TARGET_URL=https://shop.example.com load.js",
+        "nuclei -u http://10.0.0.7:8080",
+        "sqlmap -u 'https://user@shop.example.com/?id=1'",
+        "schemathesis run https://localhost.example.com/openapi.json",
     ],
 )
 def test_asks(repo, command):
@@ -106,6 +114,15 @@ def test_asks(repo, command):
         "terraform -chdir=infra/gcp/app init -backend-config=bucket=b",
         "git commit -m 'feat: add x'",
         "uv run factory check",
+        "kubectl get pods -A",
+        "kubectl -n shop logs deploy/shop",
+        "kubectl --context k3d-local apply -f shop.yaml",
+        "kubectl create --dry-run=client -o yaml -f shop.yaml",
+        "helm template shop ./chart",
+        "helm upgrade shop ./chart --kube-context=k3d-local",
+        "docker exec factory-k3s-shop kubectl delete pod shop-1",
+        "k6 run -e TARGET_URL=http://localhost:8000 load.js",
+        "schemathesis run http://127.0.0.1:8000/openapi.json",
         "cat <<'EOF' > notes.txt\nit's fine\nEOF",
     ],
 )

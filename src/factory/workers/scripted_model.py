@@ -76,7 +76,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(401, "application/json", b'{"error": {"message": "bad key"}}')
         request = json.loads(body)
         message = reply(request, self.server.scripts)
-        self.server.count()
+        self.server.count(request)
         reason = "tool_calls" if message.get("tool_calls") else "stop"
         used = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}
         base = {"id": "scripted", "created": 0, "model": request.get("model", "scripted")}
@@ -113,11 +113,16 @@ class _Server(ThreadingHTTPServer):
         # Every interface, so sandboxes can reach it; the key is random and lives as long.
         super().__init__(("0.0.0.0", 0), _Handler)
         self.scripts, self.key = scripts, secrets.token_urlsafe(24)
-        self.calls, self._lock = 0, threading.Lock()
+        self.requests: list[dict] = []  # what the harness really sent, for tests to read
+        self._lock = threading.Lock()
 
-    def count(self) -> None:
+    def count(self, request: dict) -> None:
         with self._lock:
-            self.calls += 1
+            self.requests.append(request)
+
+    @property
+    def calls(self) -> int:
+        return len(self.requests)
 
     @property
     def base_url(self) -> str:

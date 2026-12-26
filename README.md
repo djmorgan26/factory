@@ -4,7 +4,7 @@ A software factory: agents turn clear intent into verified, running software, an
 
 It is built to run on a laptop first, swap any part (model, agent SDK, workflow engine, cloud) when something better comes along, and work inside locked-down enterprise networks.
 
-**Status:** Phase 1, the inner loop: the practice project, the check runner and sandboxes work. Next: the first worker. Progress is tracked in [issue #2](https://github.com/djmorgan26/factory/issues/2).
+**Status:** Phase 1, the inner loop: checks, sandboxes, two swappable agent harnesses, the loop, review, evals and readiness tests work. Next: scoring them with a real model. Progress is tracked in [issue #2](https://github.com/djmorgan26/factory/issues/2).
 
 ## Try it
 
@@ -29,6 +29,30 @@ With Docker running, run a command in a sandbox: an isolated copy of the project
 ```bash
 uv run factory sandbox run --root examples/practice-app -- uv run pytest -q
 ```
+
+### Let an agent work
+
+Two agent harnesses plug into the same loop: [Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) and [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). Compare them on the same tasks. `--scripted` swaps the model for a free stand-in that replays known fixes, to see the whole path work without a key:
+
+```bash
+uv run factory eval --scripted --root examples/practice-app --workers deepagents pi
+```
+
+With a model (any OpenAI-compatible address, set under `[workers.model]` in `factory.toml`; the default is the local stack), drop `--scripted`, or give an agent one task. It works in a sandbox, gets failures back, and stops on limits set in `[loop]`. Your files do not change: the diff and its evidence land in `.factory/runs`.
+
+```bash
+uv run factory work T01 --worker deepagents --root examples/practice-app
+```
+
+### Prove it holds up
+
+Load, scale, chaos, property and security tests on a throwaway Kubernetes cluster inside Docker. Free, repeatable, and unable to reach anything outside it. The first run downloads the test tools (about 4 GB).
+
+```bash
+uv run factory readiness run --root examples/practice-app
+```
+
+Behind a proxy that re-signs TLS, set `FACTORY_CA_BUNDLE` to your certificate file.
 
 Secrets are asked for by name; [.env.example](.env.example) lists them all. They live in Google Secret Manager, or in a local `.env` with `backend = "env"` under `[secrets]` in `factory.toml`. Every value expires.
 

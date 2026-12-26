@@ -1,0 +1,8 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY shop shop
+COPY data data
+USER 65532:65532
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+EXPOSE 8000
+CMD ["python", "-m", "shop.api"]

@@ -14,6 +14,9 @@ def check_report(report: CheckReport, verbose: bool = False) -> str:
     width = max((len(r.name) for r in report.results), default=0)
     for r in report.results:
         lines.append(f"  {r.status.upper():7} {r.name:<{width}}  {r.duration_s:.1f}s")
+        if r.metrics:
+            numbers = ", ".join(f"{k} {v:g}" for k, v in r.metrics.items())
+            lines.append(f"            {numbers}")
         for line in r.summary:
             lines.append(f"            {line}")
         if verbose and r.output.strip():

@@ -166,3 +166,21 @@ def test_the_model_key_never_enters_the_sandbox(model, project):
         around = ["python", "-c", f"import urllib.request as u; u.urlopen('{direct}', timeout=5)"]
         assert not sandbox.exec(around).ok, "only the model door reaches the model"
     assert model.key not in seen
+
+
+def test_deep_agents_brings_the_projects_notes_and_skills(model, project):
+    (project / "AGENTS.md").write_text("Always say plover.\n")
+    skill = project / ".agents" / "skills" / "ferry"
+    skill.mkdir(parents=True)
+    text = "---\nname: ferry\ndescription: Crosses the wide river.\n---\n\nSECRET-STEP\n"
+    (skill / "SKILL.md").write_text(text)
+    endpoint = {"base_url": model.base_url, "name": "scripted", "api_key_env": KEY_ENV}
+    result, _ = attempt(
+        create_worker(WorkersSpec(adapter="deepagents", model=endpoint)), "edit", project
+    )
+    first = str(model.requests[0]["messages"])
+    tools = {t["function"]["name"] for t in model.requests[0]["tools"]}
+    assert result.status == "done", result.summary
+    assert "Always say plover." in first, "AGENTS.md is always loaded"
+    assert "Crosses the wide river." in first and "SECRET-STEP" not in first, "loaded on demand"
+    assert {"execute", "read_file", "write_file", "edit_file", "task"} <= tools

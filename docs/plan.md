@@ -37,7 +37,7 @@ Every outside tool (model, agent SDK, workflow engine, tracker, cloud) plugs in 
 | 2 | Factory API | One API, one read model | FastAPI | OpenAPI schema |
 | 3 | Orchestration | Workflow state, checkpoints, human steps, fan-out | LangGraph + Postgres | `Orchestrator` interface |
 | 4 | Events | Connect workflows and triggers | Postgres queue, later a managed bus | CloudEvents envelope |
-| 5 | Worker | The agent loop that changes code | Pi; Claude Code as the second adapter | `Worker` interface |
+| 5 | Worker | The agent loop that changes code | Deep Agents and Pi, compared with `factory eval`; Claude Code next | `Worker` interface |
 | 6 | Sandbox host | Where a worker runs, with no credentials inside | Docker locally, CI runners, then Kubernetes pods (gVisor or Kata), then kagent | `Sandbox` interface, A2A |
 | 7 | Capabilities | Skills, tools, hooks, scripts, templates | APM packages, an MCP gateway | Agent Skills, MCP |
 | 8 | Model gateway | The only way to reach models; budgets, tiers, guardrails | LiteLLM | OpenAI-compatible API plus tier names |
@@ -45,11 +45,11 @@ Every outside tool (model, agent SDK, workflow engine, tracker, cloud) plugs in 
 | 10 | Harness | Checks, test environments, evidence | Its own service plus CI | `Check` plugin interface, in-toto |
 | 11 | Data | State, memories, evidence, artifacts | Postgres + pgvector, object storage, Git, a registry | Storage interfaces |
 | 12 | Platform | Identity, network, secrets, observability | OIDC (Entra or Keycloak), a vault, OpenTelemetry to Grafana | OIDC, OTel |
-| 13 | Infrastructure | Where it all runs | Docker Compose, kind, Terraform, Helm, GitHub Actions | OCI images, Helm values, Terraform modules |
+| 13 | Infrastructure | Where it all runs | Docker Compose, k3s, Terraform, Helm, GitHub Actions | OCI images, Helm values, Terraform modules |
 
 **How a component is swapped:** write an adapter, pass that interface's conformance suite, run a bake-off on a frozen set of real past tasks (pass rate, cost, time), then switch by config. A swap is a PR, not a rewrite.
 
-**How the named tools relate:** LangGraph decides what happens next and remembers where every run is. Pi does one task. kagent is where Pi runs on Kubernetes. LiteLLM is the only door to models. None of them knows about the others.
+**How the named tools relate:** LangGraph decides what happens next and remembers where every run is. A worker (Deep Agents, Pi or another harness) does one task. kagent is where workers run on Kubernetes. LiteLLM is the only door to models. None of them knows about the others.
 
 ## 3. Building blocks
 
@@ -130,12 +130,12 @@ The harness lives apart from the factory and gets its own review. A risk classif
 |---|---|---|
 | Static | Lint, types, secrets, CodeQL or Sonar, Checkov, licenses | Every push |
 | Unit and mutation | pytest or vitest; mutation testing on changed code | Every PR |
-| Property-based | Hypothesis, fast-check; Bombadil for web UIs | Where it fits |
+| Property-based | Hypothesis, fast-check; Schemathesis from an API's schema; Bombadil for web UIs | Where it fits |
 | Contract | Consumer and provider tests | API changes |
 | Integration and end to end | PR environment, Playwright golden paths | Risky changes |
-| Load | k6 or Locust: baseline, stress, spike, soak against the targets | Release |
-| Chaos | Chaos Mesh or a cloud chaos service; deterministic simulation in the Antithesis style | Release |
-| Security | ZAP, a pen-test package, SBOM, Trivy, signing | PR and release |
+| Load and scale | k6 or any tool in a container, on a local cluster (`factory readiness run`): a steady rate against the targets, then growth with replicas | Release, nightly |
+| Chaos | Timed kubectl faults under steady load, on the same cluster; Chaos Mesh when network faults matter; deterministic simulation in the Antithesis style | Release, nightly |
+| Security | ZAP on the same cluster, a pen-test package, SBOM, Trivy, signing | PR and release |
 | Recovery, accessibility, AI evals | Drills, axe, eval suites | Release, or by app type |
 
 Flaky tests are quarantined with an owner. Skips expire. Time and randomness are injected. A weekly report shows what each test is worth.
@@ -206,7 +206,7 @@ Growth: one person with one repo, then many repos, one team, many teams. Runtime
 |---|---|---|
 | Building the factory itself | Claude Code on the owner's subscription | Ordinary individual use; best quality; no extra cost |
 | Factory worker, early | A Claude Code worker adapter (unmodified binary, the user's own sign-in), used lightly | Real quality while the loop is tuned, within the terms |
-| Pi worker | Pi through LiteLLM: free providers for plumbing, a capped paid budget from phase 4 | Proves the seam, and matches how enterprises will run it |
+| Deep Agents and Pi workers | Either, through LiteLLM: free providers for plumbing, a capped paid budget from phase 4 | Proves the seam, and matches how enterprises will run it |
 | Fast tier and classifiers | Local models (Ollama) and Jev-style scoring | Small, quick, free |
 | Weakest-model eval target | A free or local model | Skills must work on weak models, so free models are the test, not the workhorse |
 | Customers | Their own model endpoints and credentials through LiteLLM | Required by enterprises; keeps usage billed to them |
@@ -228,7 +228,7 @@ Rough task cost at current Claude list prices: about $0.55 on Sonnet 5.5 or $1.1
 
 ### Local machine budget (owner's MacBook Air M4, 16 GB)
 
-Docker gets about 8 GB. Always on: the core group (about 2 GB) and observability (about 1.5 GB). On demand: kind (2 to 3 GB). Deferred: Langfuse (3 to 4 GB). Local models: 4B class only, for the fast tier and classification. The Air has no fan, so sustained load tests run in CI or the cloud. Ports 5000 and 7000 belong to macOS AirPlay and are never used.
+Docker gets about 8 GB. Always on: the core group (about 2 GB) and observability (about 1.5 GB). On demand: a local k3s cluster (up to 4 GB, set in `[readiness]`). Deferred: Langfuse (3 to 4 GB). Local models: 4B class only, for the fast tier and classification. The Air has no fan, so sustained load tests run in CI or the cloud. Ports 5000 and 7000 belong to macOS AirPlay and are never used.
 
 ## 7. Phases
 
@@ -237,8 +237,8 @@ Order: get the inner loops working well, connect them, optimize, automate the tr
 | Phase | Builds | Gate |
 |---|---|---|
 | **0. Foundations** | Contracts, config schema and profiles, repo layout, the `factory` CLI with `doctor`, decision records, a mock model gateway, the local stack (Postgres, LiteLLM, Grafana) in Docker Compose | `factory doctor` passes on three operating systems; the stack starts with one command; a fake run produces a trace and a run record |
-| **1. Inner loop: one task** | `Worker` interface with Pi and Claude Code adapters, a local sandbox, the check runner, fresh-context review, the evidence manifest, a PR | 10 real issues become PRs, most merged without rework; the same task works on both adapters |
-| **2. The other inner loops** | Planning (idea, spec, slices, definition of ready), verify (classifier, PR environment on kind, end-to-end tests), diagnose (traces to a failing test), first Jev-style classifier | Each loop runs end to end on the practice project, started by hand |
+| **1. Inner loop: one task** | `Worker` interface with Deep Agents and Pi adapters, a local sandbox, the check runner, fresh-context review, the evidence manifest, a PR | 10 real issues become PRs, most merged without rework; the same task works on both adapters |
+| **2. The other inner loops** | Planning (idea, spec, slices, definition of ready), verify (classifier, PR environment on local Kubernetes, end-to-end tests), diagnose (traces to a failing test), first Jev-style classifier | Each loop runs end to end on the practice project, started by hand |
 | **3. Connect** | LangGraph build and verify workflows, the state machine, the tracker adapter, human steps, control center v0 | An issue goes from idea to merged PR with the owner only answering questions and approving |
 | **4. Optimize** | All five eval levels, model tiers and escalation, context budgets, classifiers trained on history, cost dashboards | Evals decide every skill and model change; cost per merged PR drops |
 | **5. Automate triggers** | CI triggers on labels and PRs, scheduled janitor, maintenance and docs jobs, workers in CI runners | Work starts without the owner; the owner only reviews |
@@ -255,11 +255,12 @@ A loop is only as good as its checks, so phase 0 builds only what the inner loop
 | 1 | Practice project: a small app with tasks, each with hidden acceptance tests and a known-good fix | The yardstick: eval set, nightly regression run and public demo |
 | 2 | Check runner: runs a repo's checks from config and returns structured results with the useful part of each failure | The core of verification, and what the worker gets back |
 | 3 | Sandbox: a container per task with no credentials, limited egress and resource caps | Lets the worker run unattended and safely |
-| 4 | `Worker` interface with the Claude Code adapter (Pi once LiteLLM is up) | Proves the swappable seam |
+| 4 | `Worker` interface with Deep Agents and Pi adapters ([0016](decisions/0016-agent-harnesses.md)) | Proves the swappable seam |
 | 5 | Loop runner: retries with check output as feedback, round cap, stuck detection, budget | Turns one attempt into a loop that converges or stops cleanly |
 | 6 | Fresh-context review | The maker never grades its own work |
 | 7 | Run record and evidence manifest, with a trace ID | Every run is debuggable, replayable and provable |
-| 8 | Score the loop on every practice task: pass rate, rounds, time, cost | The first real metric; every later change is judged by it |
+| 8 | Score the loop on every practice task (`factory eval`): pass rate, rounds, time, cost | The first real metric; every later change is judged by it |
+| 9 | Readiness probes on a local cluster ([0017](decisions/0017-readiness-tests.md)) | Scale, faults and attacks are proven for free, before any cloud |
 
 ## 8. Alignment and redesign
 

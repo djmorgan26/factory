@@ -20,6 +20,7 @@ from factory.doctor import run_doctor
 from factory.evidence.commands import add_runs_parser
 from factory.evidence.recorder import run_dir
 from factory.loop import run_loop
+from factory.readiness import ClusterError, clean, run_readiness
 from factory.review import create_reviewer
 from factory.sandbox import SandboxError, open_sandbox, prune
 from factory.secrets import SecretError, open_store, policy, redact, required_names
@@ -128,6 +129,21 @@ def cmd_eval(args: argparse.Namespace) -> int:
     print(report.model_dump_json(indent=2) if args.json else evals.render(report, before))
     passed = all(a.status == "pass" for a in report.attempts)
     return EXIT_OK if passed or not args.scripted else EXIT_FAIL
+
+
+def cmd_readiness_run(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    report = run_readiness(root, load_config(root), only=args.only, keep=args.keep)
+    if args.json:
+        print(report.model_dump_json(indent=2))
+    else:
+        print(render.check_report(report, verbose=args.verbose))
+    return EXIT_OK if report.status == "pass" else EXIT_FAIL
+
+
+def cmd_readiness_clean(args: argparse.Namespace) -> int:
+    print(f"removed {clean()} local clusters")
+    return EXIT_OK
 
 
 def cmd_sandbox_run(args: argparse.Namespace) -> int:
@@ -305,6 +321,22 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--json", action="store_true")
     ev.set_defaults(func=cmd_eval)
 
+    ready = sub.add_parser(
+        "readiness", help="load, scale, chaos, property and security tests on local Kubernetes"
+    )
+    ready_sub = ready.add_subparsers(required=True, metavar="COMMAND")
+    r_run = ready_sub.add_parser("run", help="deploy the app to a local cluster and probe it")
+    r_run.add_argument("--root", default=".", help="project root (default: .)")
+    r_run.add_argument("--only", action="append", metavar="PROBE", help="run just this probe")
+    r_run.add_argument(
+        "--keep", action="store_true", help="leave the cluster running and reuse it next time"
+    )
+    r_run.add_argument("--json", action="store_true")
+    r_run.add_argument("--verbose", action="store_true", help="show full output")
+    r_run.set_defaults(func=cmd_readiness_run)
+    r_clean = ready_sub.add_parser("clean", help="remove every local cluster the factory made")
+    r_clean.set_defaults(func=cmd_readiness_clean)
+
     sandbox = sub.add_parser("sandbox", help="run commands in an isolated copy of a project")
     sandbox_sub = sandbox.add_subparsers(dest="sandbox_command", required=True, metavar="ACTION")
     run = sandbox_sub.add_parser(
@@ -372,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         handler.addFilter(RedactFilter())
     try:
         return args.func(args)
-    except (ConfigError, SandboxError, SecretError, WorkerError) as exc:
+    except (ConfigError, SandboxError, SecretError, WorkerError, ClusterError) as exc:
         print(f"error: {redact(str(exc))}", file=sys.stderr)
         return EXIT_USAGE
 

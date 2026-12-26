@@ -43,6 +43,7 @@ markers = [
     "integration: runs real checks in a temporary copy of the practice app (needs uv)",
     "docker: starts real sandboxes (needs Docker running Linux containers)",
     "gcp: uses Secret Manager in the configured project (needs Application Default Credentials)",
+    "cluster: breaks the practice app on a local cluster (set FACTORY_CLUSTER_TESTS=1)",
     "stack: starts the local stack and pulls large images (set FACTORY_STACK_TESTS=1)",
 ]
 

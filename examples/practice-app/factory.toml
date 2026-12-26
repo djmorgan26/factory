@@ -26,3 +26,62 @@ hidden_tests_into = "tests/hidden"
 [workers]
 # Tasks that run at once, each in its own sandbox.
 max_parallel = 3
+
+[loop]
+# A worker may not weaken what it is measured by.
+protected = ["factory.toml", "deploy/*", "probes/*", "Dockerfile"]
+
+# Readiness: the running app on a local Kubernetes cluster, for free. From the repo root:
+#   uv run factory readiness run --root examples/practice-app
+[readiness]
+app = "shop"
+url = "http://shop:8000"
+files = "probes"
+
+[[readiness.probes]]
+name = "odd-input"
+kind = "property"
+image = "schemathesis/schemathesis:4.36.5"
+# A fixed seed makes a failure repeat. Every built-in check runs.
+args = [
+    "run", "http://shop:8000/openapi.json", "--wait-for-schema", "10",
+    "--checks", "all", "--seed", "1", "--max-examples", "60", "--no-color",
+]
+
+[[readiness.probes]]
+name = "steady-load"
+kind = "load"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/probes/steady.js"]
+env = { RATE = "40", DURATION = "20s", MAX_FAILED_SHARE = "0.001", MAX_P95_MS = "500" }
+
+[[readiness.probes]]
+name = "more-replicas-more-orders"
+kind = "scale"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/probes/capacity.js"]
+env = { USERS = "24", DURATION = "10s" }
+replicas = [1, 2, 4]
+metric = "requests_per_s"
+min_efficiency = 0.7
+
+[[readiness.probes]]
+name = "survives-lost-replicas"
+kind = "chaos"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/probes/steady.js"]
+env = { RATE = "20", DURATION = "30s", MAX_FAILED_SHARE = "0.01", MAX_P95_MS = "1000" }
+faults = [
+    { at_s = 5, kubectl = ["rollout", "restart", "deployment/shop"] },
+    { at_s = 20, kubectl = ["scale", "deployment/shop", "--replicas=1"] },
+]
+
+[[readiness.probes]]
+name = "attack-scan"
+kind = "security"
+image = "zaproxy/zap-stable:2.17.1"
+args = [
+    "zap-api-scan.py", "-t", "http://shop:8000/openapi.json", "-f", "openapi",
+    "-s", "-z", "-silent",
+]
+timeout_s = 600

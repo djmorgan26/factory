@@ -2,9 +2,9 @@
 
 Splitting the loop from the sandbox keeps the model key and the agent's state out of
 reach of code the agent wrote. What this adapter uses from Deep Agents, rather than
-building it again: file and shell tools over our sandbox, planning, a subagent with its
-own context, summarization and offloading when context grows, skills loaded on demand,
-AGENTS.md as memory, file permissions, call limits and retries.
+building it again: file and shell tools over our sandbox, a subagent with its own
+context, summarization and offloading when context grows, skills loaded on demand,
+AGENTS.md as memory, call limits and retries.
 
 Install with `uv sync --extra deepagents`.
 """
