@@ -8,10 +8,13 @@ from factory.doctor import Finding
 
 def readiness_catalog(catalog: dict[str, dict]) -> str:
     width = max(len(name) for name in catalog)
-    lines = [f"  {name:<{width}}  {probe['question']}" for name, probe in catalog.items()]
-    for i, probe in enumerate(catalog.values()):
-        settings = ", ".join(f"{k}={v}" for k, v in probe["env"].items() if k != "SHAPE")
-        lines[i] += f"\n  {'':<{width}}  settings: {settings}"
+    lines = []
+    for name, probe in catalog.items():
+        lines.append(f"  {name:<{width}}  {probe['question']}")
+        settings = [f"{k}={v}" for k, v in probe.get("env", {}).items() if k != "SHAPE"]
+        for label, values in (("needs", probe.get("needs")), ("settings", settings)):
+            if values:
+                lines.append(f"  {'':<{width}}  {label}: {', '.join(values)}")
     return "\n".join(lines)
 
 
