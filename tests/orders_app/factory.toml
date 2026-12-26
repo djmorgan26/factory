@@ -1,0 +1,50 @@
+# A service with sign-in and a dependency. The cluster tests run it as is and with each BUG.
+
+[project]
+name = "orders"
+
+[readiness]
+manifests = "deploy"
+app = "orders"
+url = "http://orders:8000"
+secrets = ["ALICE_TOKEN", "BOB_TOKEN"]
+
+[readiness.users]
+alice = { secret = "ALICE_TOKEN" }
+alice-key = { secret = "ALICE_TOKEN", header = "X-API-Key", prefix = "" }
+bob = { secret = "BOB_TOKEN" }
+
+[[readiness.probes]]
+use = "private-data"
+user = "alice"
+other_user = "bob"
+env = { PRIVATE_PATHS = "/orders/of/alice" }
+
+[[readiness.probes]]
+use = "odd-input"
+user = "alice"
+
+[[readiness.probes]]
+use = "steady-load"
+name = "steady-load-with-key"
+user = "alice-key"
+env = { REQUEST_PATH = "/orders", DURATION = "5s" }
+
+[[readiness.probes]]
+use = "slow-dependency"
+dependency = "store:9000"
+env = { REQUEST_PATH = "/stock" }
+
+[[readiness.probes]]
+use = "broken-dependency"
+dependency = "store:9000"
+env = { REQUEST_PATH = "/stock" }
+
+[[readiness.probes]]
+use = "missing-dependency"
+dependency = "store:9000"
+env = { REQUEST_PATH = "/stock" }
+
+[[readiness.probes]]
+use = "api-attack-scan"
+user = "alice"

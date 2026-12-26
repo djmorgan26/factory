@@ -15,6 +15,9 @@ A readiness test answers one question a requirement asks, with a number, the sam
 | Is it fast enough at the traffic we expect? | Load | k6 or Locust at a fixed arrival rate |
 | Does adding replicas add capacity? | Scale | The same load at several sizes |
 | Do callers notice when a part dies? | Chaos | Steady load while a fault happens |
+| What do callers see when something it depends on is slow, failing or gone, and does it recover alone? | Chaos | Steady load while a go-between breaks the dependency, then heals it |
+| Can one user read another's data? | Security | The same request as the owner, as someone else, and signed out |
+| Did this change make it worse? | Any | The same test before and after, on the same machine |
 | Does a known attack work? | Security | ZAP or Nuclei against a running copy |
 
 Start with the cheapest one that could prove the requirement wrong. Most services need property and load first.

@@ -152,6 +152,14 @@
           "title": "Metrics",
           "type": "object"
         },
+        "baseline": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "The same numbers from the run this was compared with",
+          "title": "Baseline",
+          "type": "object"
+        },
         "proves": {
           "description": "The requirements this check proves",
           "items": {

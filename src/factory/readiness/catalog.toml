@@ -11,6 +11,7 @@ args = [
     "--seed", "$(SEED)", "--max-examples", "$(EXAMPLES)", "--no-color",
 ]
 env = { SCHEMA = "/openapi.json", SEED = "1", EXAMPLES = "60" }
+sign_in = { args = ["--header", "$(AUTH_HEADER): $(AUTH_VALUE)"] }
 
 [steady-load]
 question = "Is it fast enough at the traffic you expect?"
@@ -18,6 +19,7 @@ kind = "load"
 image = "grafana/k6:2.4.0"
 args = ["run", "--quiet", "/factory/http.js"]
 env = { SHAPE = "steady", RATE = "20", DURATION = "20s", MAX_P95_MS = "500", MAX_FAILED_SHARE = "0.001" }
+worse_if = { p95_ms = { rises = 1.0, ignore = 20 } }
 
 [sudden-spike]
 question = "Does it stay up when traffic jumps to several times normal?"
@@ -25,6 +27,7 @@ kind = "load"
 image = "grafana/k6:2.4.0"
 args = ["run", "--quiet", "/factory/http.js"]
 env = { SHAPE = "spike", RATE = "20", PEAK = "100", MAX_P95_MS = "2000", MAX_FAILED_SHARE = "0.01" }
+worse_if = { p95_ms = { rises = 1.0, ignore = 20 } }
 
 [more-replicas]
 question = "Does adding replicas add capacity?"
@@ -35,6 +38,7 @@ env = { SHAPE = "capacity", USERS = "24", DURATION = "10s", MAX_FAILED_SHARE = "
 replicas = [1, 2, 4]
 metric = "requests_per_s"
 min_efficiency = 0.7
+worse_if = { requests_per_s_at_1 = { falls = 0.3 } }
 
 [lost-replicas]
 question = "Do callers notice when replicas restart or disappear?"
@@ -47,12 +51,48 @@ faults = [
     { at_s = 25, kubectl = ["scale", "deployment/{app}", "--replicas=1"] },
 ]
 
+[slow-dependency]
+question = "When a service the app depends on turns slow, do callers still get a quick answer?"
+kind = "chaos"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "outage", RATE = "10", FAULT_AT = "10", FAULT_UNTIL = "22", RECOVER_S = "10", DURATION = "42s", EXPECT_DURING = "200,201,202,204,503", MAX_DURING_MS = "3000", MAX_P95_MS = "1000", MAX_FAILED_SHARE = "0.01" }
+needs = ["dependency"]
+faults = [{ at_s = 10, dependency = "slow" }, { at_s = 22, dependency = "fine" }]
+
+[broken-dependency]
+question = "When a service the app depends on answers with errors, does the app cope?"
+kind = "chaos"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "outage", RATE = "10", FAULT_AT = "10", FAULT_UNTIL = "22", RECOVER_S = "10", DURATION = "42s", EXPECT_DURING = "200,201,202,204,503", MAX_DURING_MS = "3000", MAX_P95_MS = "1000", MAX_FAILED_SHARE = "0.01" }
+needs = ["dependency"]
+faults = [{ at_s = 10, dependency = "errors" }, { at_s = 22, dependency = "fine" }]
+
+[missing-dependency]
+question = "When a service the app depends on goes away, does the app cope and then recover?"
+kind = "chaos"
+image = "grafana/k6:2.4.0"
+args = ["run", "--quiet", "/factory/http.js"]
+env = { SHAPE = "outage", RATE = "10", FAULT_AT = "10", FAULT_UNTIL = "22", RECOVER_S = "10", DURATION = "42s", EXPECT_DURING = "200,201,202,204,503", MAX_DURING_MS = "3000", MAX_P95_MS = "1000", MAX_FAILED_SHARE = "0.01" }
+needs = ["dependency"]
+faults = [{ at_s = 10, dependency = "down" }, { at_s = 22, dependency = "fine" }]
+
+[private-data]
+question = "Can one user, or nobody at all, read another user's data?"
+kind = "security"
+image = "python:3.13-slim"
+command = ["python", "/factory/access.py"]
+needs = ["user", "other_user"]
+sabotage = "shared"
+
 [api-attack-scan]
 question = "Do known attacks work against the API?"
 kind = "security"
 image = "zaproxy/zap-stable:2.17.1"
 args = ["zap-api-scan.py", "-t", "$(TARGET_URL)$(SCHEMA)", "-f", "openapi", "-s", "-z", "-silent"]
 env = { SCHEMA = "/openapi.json" }
+sign_in = { env = { ZAP_AUTH_HEADER = "$(AUTH_HEADER)", ZAP_AUTH_HEADER_VALUE = "$(AUTH_VALUE)" } }
 timeout_s = 900
 
 [site-attack-scan]
@@ -61,4 +101,5 @@ kind = "security"
 image = "zaproxy/zap-stable:2.17.1"
 args = ["zap-baseline.py", "-t", "$(TARGET_URL)$(START_PATH)", "-s", "-z", "-silent"]
 env = { START_PATH = "/" }
+sign_in = { env = { ZAP_AUTH_HEADER = "$(AUTH_HEADER)", ZAP_AUTH_HEADER_VALUE = "$(AUTH_VALUE)" } }
 timeout_s = 900

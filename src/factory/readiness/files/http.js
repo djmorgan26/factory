@@ -2,8 +2,13 @@
 //   SHAPE     steady: a fixed rate, however slow the answers, as real callers do
 //             spike: the rate jumps from RATE to PEAK and back
 //             capacity: USERS callers as fast as they can, to find the ceiling
+//             outage: a steady rate while something breaks from FAULT_AT to FAULT_UNTIL.
+//             During it, EXPECT_DURING and MAX_DURING_MS apply. RECOVER_S later, all is
+//             judged as normal again
 //   Request   METHOD, REQUEST_PATH, BODY, HEADERS (a JSON object), EXPECT (status codes)
+//   Sign-in   AUTH_HEADER and AUTH_VALUE, when the probe has a user
 //   Limits    MAX_P95_MS, MAX_FAILED_SHARE
+import exec from "k6/execution";
 import http from "k6/http";
 
 const env = __ENV;
@@ -20,6 +25,7 @@ const DURATION = env.DURATION || "20s";
 const arrivals = { timeUnit: "1s", preAllocatedVUs: Math.max(20, PEAK), maxVUs: PEAK * 5 };
 const shapes = {
   steady: { ...arrivals, executor: "constant-arrival-rate", rate: RATE, duration: DURATION },
+  outage: { ...arrivals, executor: "constant-arrival-rate", rate: RATE, duration: DURATION },
   spike: {
     ...arrivals,
     executor: "ramping-arrival-rate",
@@ -36,12 +42,31 @@ const shapes = {
 };
 if (!shapes[env.SHAPE]) throw new Error(`SHAPE must be one of ${Object.keys(shapes).join(", ")}`);
 
-const expected = (env.EXPECT || "200,201,202,204").split(",").map(Number);
-http.setResponseCallback(http.expectedStatuses(...expected));
+const statuses = (text) => http.expectedStatuses(...text.split(",").map(Number));
+const expected = statuses(env.EXPECT || "200,201,202,204");
+const expectedDuring = statuses(env.EXPECT_DURING || env.EXPECT || "200,201,202,204,503");
 
-const thresholds = { http_req_failed: [`rate<=${number("MAX_FAILED_SHARE", 0.01)}`] };
-if (env.MAX_P95_MS) thresholds.http_req_duration = [`p(95)<${number("MAX_P95_MS")}`];
+const thresholds = {};
+const limit = (phase, slowest) => {
+  thresholds[`http_req_failed${phase}`] = [`rate<=${number("MAX_FAILED_SHARE", 0.01)}`];
+  if (env[slowest]) thresholds[`http_req_duration${phase}`] = [`p(95)<${number(slowest)}`];
+};
+if (env.SHAPE === "outage") {
+  limit("{phase:before}", "MAX_P95_MS");
+  limit("{phase:during}", "MAX_DURING_MS");
+  limit("{phase:after}", "MAX_P95_MS");
+} else {
+  limit("", "MAX_P95_MS");
+}
 if (env.SHAPE !== "capacity") thresholds.dropped_iterations = ["count<1"];
+
+// The fault's clock and this one start a moment apart, so "during" begins a little early.
+const phaseNow = () => {
+  if (env.SHAPE !== "outage") return "all";
+  const second = exec.instance.currentTestRunDuration / 1000;
+  if (second < number("FAULT_AT") - 3) return "before";
+  return second < number("FAULT_UNTIL") + number("RECOVER_S", 10) ? "during" : "after";
+};
 
 export const options = {
   scenarios: { requests: shapes[env.SHAPE] },
@@ -52,10 +77,15 @@ export const options = {
 const BODY = env.BODY || null;
 const headers = { ...(BODY ? { "Content-Type": "application/json" } : {}) };
 Object.assign(headers, JSON.parse(env.HEADERS || "{}"));
+if (env.AUTH_HEADER) headers[env.AUTH_HEADER] = env.AUTH_VALUE;
 
 export default function () {
+  const phase = phaseNow();
   http.request(env.METHOD || (BODY ? "POST" : "GET"), env.TARGET_URL + (env.REQUEST_PATH || "/"), BODY, {
     headers,
+    tags: { phase },
+    timeout: env.SHAPE === "outage" ? "15s" : "60s",
+    responseCallback: phase === "during" ? expectedDuring : expected,
   });
 }
 
@@ -63,6 +93,11 @@ const PLAIN = {
   http_req_failed: "share of requests that failed",
   http_req_duration: "response time in ms",
   dropped_iterations: "requests that could not be sent on time",
+};
+const WHEN = {
+  before: " before the fault",
+  during: " during the fault",
+  after: " once it was over",
 };
 
 // k6 exits non-zero when a limit is missed; this hands the numbers to the factory.
@@ -74,7 +109,8 @@ export function handleSummary(data) {
     for (const [rule, result] of Object.entries(metric.thresholds || {})) {
       if (result.ok) continue;
       const measured = metric.values[rule.split("<")[0]];
-      text += `limit missed: ${PLAIN[name]} was ${round(measured * 1000) / 1000}, must be ${rule}\n`;
+      const [plain, phase] = name.split(/[{}]|phase:/).filter(Boolean);
+      text += `limit missed: ${PLAIN[plain]}${WHEN[phase] || ""} was ${round(measured * 1000) / 1000}, must be ${rule}\n`;
     }
   }
   const metrics = {

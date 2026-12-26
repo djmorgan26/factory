@@ -66,9 +66,38 @@ uvx --from git+https://github.com/djmorgan26/factory factory readiness run
 
 - **Ready-made probes:** `factory readiness list` shows each with the question it answers. A probe can also be any container that exits 0 when the app holds.
 - **Test the tests:** `factory readiness run --sabotage` breaks the app on purpose (slow answers, errors, cut connections, a bottleneck) without touching its code. A probe passes only if it notices.
+- **Apps with sign-in:** name a test user once, and any probe can be that user. `private-data` checks that one user cannot read another's data. Values come from the secret store and never appear in config, logs or reports.
+- **Broken dependencies:** `slow-dependency`, `broken-dependency` and `missing-dependency` show what callers see when a database or another service fails, and whether the app recovers by itself.
+- **Worse than before:** `--against last`, or a saved `report.json`, fails a number that got much worse even if it still meets its limit. Compare runs from the same kind of machine.
 - **Reports:** each run leaves a web page for people, JUnit for any CI system and JSON for tools in `.factory/readiness/`.
 
 - **Company registries:** `factory readiness images` lists every image a run needs. To pull them from your own registry, add `mirrors = { "docker.io" = "registry.example.com/dockerhub" }`; Docker's own sign-in is used.
+
+On GitHub Actions, two steps run it on every pull request, show the result on the run page and keep the report:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: djmorgan26/factory@main # better: a commit you have reviewed
+```
+
+Any other CI system with Docker can run `factory readiness run` and read `.factory/readiness/*/junit.xml`.
+
+```toml
+[readiness.users]
+alice = { secret = "ALICE_TOKEN" } # sent as "Authorization: Bearer ..."; header and prefix can change
+bob = { secret = "BOB_TOKEN" }
+
+[[readiness.probes]]
+use = "private-data"
+user = "alice"
+other_user = "bob"
+env = { PRIVATE_PATHS = "/orders/of/alice" }
+
+[[readiness.probes]]
+use = "missing-dependency"
+dependency = "database:5432"
+env = { REQUEST_PATH = "/stock" }
+```
 
 The first run downloads the test tools: about 1 GB, and 3.5 GB more for the attack scans.
 
