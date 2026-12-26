@@ -10,6 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from factory.cli import main
 from factory.config import ConfigError, ProbeSpec, ProjectConfig, ReadinessSpec, probe_catalog
 from factory.contracts import CheckReport, CheckResult
 from factory.readiness.cluster import full_name
@@ -72,6 +73,14 @@ def test_every_ready_made_probe_works_as_is_and_can_be_changed(name):
     assert changed.name == "mine" and changed.env == {**probe.env, "EXTRA": "1"}
     for used in re.findall(r"\$\((\w+)\)", " ".join(probe.args)):
         assert used == "TARGET_URL" or used in probe.env, f"nothing sets {used}"
+
+
+def test_the_list_shows_every_probe_with_what_it_needs(capsys):
+    assert main(["readiness", "list"]) == 0
+    shown = capsys.readouterr().out
+    for name, probe in probe_catalog().items():
+        assert name in shown and probe["question"] in shown
+    assert "needs: user, other_user" in shown and "needs: dependency" in shown
 
 
 def test_an_unknown_ready_made_probe_lists_the_known_ones():
