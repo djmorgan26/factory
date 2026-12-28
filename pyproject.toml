@@ -24,7 +24,7 @@ gcp = [
 
 [dependency-groups]
 dev = [
-    "apm-cli==0.42.0",
+    "apm-cli==1.0.0",
     "factory[deepagents,gcp]",
     "hypothesis>=6.100",
     "pytest>=8.3",
